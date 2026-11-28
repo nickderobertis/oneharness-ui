@@ -121,17 +121,31 @@ for (const viewport of widths) {
         const wanted = Math.max(2, Math.floor((plotBox.right - plotBox.left) / 160));
         await expect.poll(() => ticks.count()).toBeGreaterThanOrEqual(wanted);
 
-        const labels = await Promise.all(
-          (await ticks.all()).map(async (tick) => ({
-            box: await box(tick),
-            lines: await lines(tick),
-          })),
-        );
+        // One snapshot of the plot and every label, so a layout change between reads (a page
+        // scrollbar coming or going) cannot pair a label with a frame from another layout.
+        const { frame, labels } = await plot.evaluate((element) => {
+          const rect = (node: Element) => {
+            const { bottom, left, right, top } = node.getBoundingClientRect();
+            return { bottom, left, right, top };
+          };
+          const axis = element.querySelector("[data-timeline-axis]");
+          return {
+            frame: rect(element),
+            labels: [...(axis?.children ?? [])].map((tick) => ({
+              box: rect(tick),
+              lines: [...tick.children].map((line) => ({
+                box: rect(line),
+                text: line.textContent ?? "",
+              })),
+            })),
+          };
+        });
+        expect(labels.length).toBeGreaterThanOrEqual(wanted);
         const texts = labels.map(({ lines: [clock, offset] }) => `${clock?.text} ${offset?.text}`);
         expect(new Set(texts).size).toBe(texts.length);
         for (const [index, label] of labels.entries()) {
-          expect(label.box.left).toBeGreaterThanOrEqual(plotBox.left);
-          expect(label.box.right).toBeLessThanOrEqual(plotBox.right);
+          expect(label.box.left).toBeGreaterThanOrEqual(frame.left);
+          expect(label.box.right).toBeLessThanOrEqual(frame.right);
           for (const other of labels.slice(index + 1))
             expect(intersects(label.box, other.box)).toBe(false);
           expectOffsetUnderTime(label.lines);

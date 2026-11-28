@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -100,6 +101,8 @@ const laneColors: readonly [string, string, string, string, string, string, stri
   "bg-spectrum-yellow",
 ];
 const implicitLaneId = "__timeline_implicit_lane__";
+// React warns of a layout effect while rendering on a server, where there is nothing to measure.
+const useBeforePaintEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 /**
  * The plot's horizontal inset, a public CSS custom property the stylesheet registers with a 12px
  * initial value; the fallback holds for a consumer that renders without that stylesheet.
@@ -358,7 +361,9 @@ export function Timeline<Payload>({
   const { axis, range, track } = timelineView;
   const hover = useTimelineHover(validItems, validMarkers, range, onHover);
   const hasEvents = validItems.length > 0 || validMarkers.length > 0;
-  useEffect(() => {
+  // Measured before paint, so no frame lays the axis out for the 1,000px default: a tick placed
+  // for that width overshoots the real track's edge once its percentage is applied to it.
+  useBeforePaintEffect(() => {
     if (!hasEvents) return;
     const element = track.current;
     if (!element) return;
