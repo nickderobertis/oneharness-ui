@@ -13,29 +13,50 @@ import { type CSSProperties, memo, type ReactNode, StrictMode, useEffect, useSta
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
 import {
+  codexWrappedCommand,
   focusEventIndex,
+  focusedTimelineTurnCount,
   focusedTurnIds,
   hostedTimelineFixture,
+  insetTimelineFixture,
   type PinnedFocusName,
   pinnedFocuses,
   pinnedOffsetPx,
   pinnedTimelineOffsetPx,
   pinnedTurnCount,
+  promptFixture,
   tallTurnIds,
   timelineFixture,
+  toolCallFixture,
   turnCount,
 } from "../tests/support/fixtures.ts";
 
 const query = z
   .object({
     component: z.enum(["conversation-timeline", "timeline"]).optional(),
+    focusExpands: z.enum(["false", "true"]).optional(),
     highlight: z
       .string()
       .regex(/^#[0-9a-f]{6}$/)
       .optional(),
+    /** A consumer's `--timeline-plot-inset-x`, set on the inset view's wrapper. */
+    inset: z
+      .string()
+      .regex(/^\d{1,3}px$/)
+      .optional(),
     pin: z.enum(["summary", "timeline"]).optional(),
     theme: z.enum(["dark", "light"]),
-    view: z.enum(["conversation", "pinned-list", "scrolled-host", "timeline", "turn-list"]),
+    view: z.enum([
+      "conversation",
+      "focused-timeline",
+      "inset-timeline",
+      "pinned-list",
+      "prompts",
+      "scrolled-host",
+      "timeline",
+      "tool-calls",
+      "turn-list",
+    ]),
   })
   .parse(Object.fromEntries(new URLSearchParams(window.location.search)));
 
@@ -260,15 +281,20 @@ function HostedTimeline() {
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
+  // The pan journeys need the last instant's glyph to straddle the plot's edge, which only an
+  // un-inset plot draws, so this consumer sets the inset to zero.
+  const flush = { "--timeline-plot-inset-x": "0px" } as CSSProperties;
   return (
-    <Timeline
-      expanded
-      items={hostedTimelineFixture.items}
-      lanes={hostedTimelineFixture.lanes}
-      markers={hostedTimelineFixture.markers}
-      range={hostedTimelineFixture.range}
-      {...(selectedId ? { selectedId } : {})}
-    />
+    <div style={flush}>
+      <Timeline
+        expanded
+        items={hostedTimelineFixture.items}
+        lanes={hostedTimelineFixture.lanes}
+        markers={hostedTimelineFixture.markers}
+        range={hostedTimelineFixture.range}
+        {...(selectedId ? { selectedId } : {})}
+      />
+    </div>
   );
 }
 
@@ -302,11 +328,185 @@ function ScrolledHost() {
   );
 }
 
+/** A finished turn in the shape the readability views share. */
+function readabilityTurn(
+  id: string,
+  harness: string,
+  user: string,
+  tools: ConversationTurn["tools"],
+): ConversationTurn {
+  return {
+    assistant: `Answered ${id}.`,
+    failureKind: null,
+    harness,
+    id,
+    model: "fixture-model",
+    reasoning: null,
+    status: "completed",
+    timestamp: new Date(Date.UTC(2026, 10, 20, 10, 0, 0)).toISOString(),
+    tools,
+    unknown: {},
+    usage: { inputTokens: 900, outputTokens: 40 },
+    user,
+  };
+}
+
+const toolCallTurns: ConversationTurn[] = [
+  readabilityTurn(toolCallFixture.turnIds.codex, "codex", "Run the sharded tests.", [
+    {
+      durationMs: 41_200,
+      index: 0,
+      input: { command: codexWrappedCommand, exit_code: 0 },
+      kind: "tool_call",
+      name: "command_execution",
+      output: "Successfully ran target test for 24 shards",
+      status: "completed",
+      toolCallId: toolCallFixture.codexCallId,
+    },
+  ]),
+  readabilityTurn(toolCallFixture.turnIds.claude, "claude-code", "Check the branch.", [
+    {
+      index: 0,
+      input: { command: toolCallFixture.bashCommand },
+      kind: "tool_call",
+      name: "Bash",
+      toolCallId: "call-bash-plain",
+    },
+    {
+      durationMs: 180,
+      index: 1,
+      kind: "tool_result",
+      output: " 4 files changed, 120 insertions(+)",
+      status: "completed",
+      toolCallId: "call-bash-plain",
+    },
+    {
+      index: 2,
+      input: { ...toolCallFixture.bashDescribed, timeout: 600_000 },
+      kind: "tool_call",
+      name: "Bash",
+      toolCallId: "call-bash-described",
+    },
+    {
+      durationMs: 52_000,
+      index: 3,
+      kind: "tool_result",
+      output: "affected gate: ok",
+      status: "completed",
+      toolCallId: "call-bash-described",
+    },
+  ]),
+];
+
+function ToolCalls() {
+  return (
+    <section aria-label="Turn list" style={{ height: "100vh", overflowY: "auto", padding: 16 }}>
+      {toolCallTurns.map((entry) => (
+        <TurnCard key={entry.id} turn={entry} />
+      ))}
+    </section>
+  );
+}
+
+const promptTurns: ConversationTurn[] = [
+  readabilityTurn(
+    promptFixture.turnIds.long,
+    "claude-code",
+    promptFixture.longLines.join("\n\n"),
+    [],
+  ),
+  readabilityTurn(
+    promptFixture.turnIds.short,
+    "claude-code",
+    promptFixture.shortLines.join("\n\n"),
+    [],
+  ),
+  readabilityTurn(promptFixture.turnIds.single, "claude-code", promptFixture.singleLine, []),
+];
+const promptFocusName = z.enum([promptFixture.turnIds.long]).optional();
+
+const hashPromptFocus = () => promptFocusName.parse(window.location.hash.slice(1) || undefined);
+
+/** The prompts view's focus: `#long-prompt` focuses that turn's prompt. */
+function usePromptFocus(): ConversationFocus | undefined {
+  const [turnId, setTurnId] = useState(hashPromptFocus);
+  useEffect(() => {
+    const update = () => setTurnId(hashPromptFocus());
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return turnId ? { part: "prompt", turnId } : undefined;
+}
+
+function Prompts() {
+  const focus = usePromptFocus();
+  return (
+    <section aria-label="Turn list" style={{ height: "100vh", overflowY: "auto", padding: 16 }}>
+      {promptTurns.map((entry) => (
+        <TurnCard
+          key={entry.id}
+          turn={entry}
+          {...(focus && entry.id === focus.turnId ? { focus } : {})}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** A consumer's wrapper that may set `--timeline-plot-inset-x`, from the `inset` query. */
+function InsetTimeline() {
+  const inset = (query.inset ? { "--timeline-plot-inset-x": query.inset } : {}) as CSSProperties;
+  return (
+    <div style={{ ...inset, padding: 16 }}>
+      <Timeline
+        expanded
+        items={insetTimelineFixture.items}
+        lanes={insetTimelineFixture.lanes}
+        markers={insetTimelineFixture.markers}
+        range={insetTimelineFixture.range}
+      />
+    </div>
+  );
+}
+
+const timelineFocusTurn = z
+  .string()
+  .regex(/^turn-\d+$/)
+  .optional();
+
+const hashTimelineFocus = () => timelineFocusTurn.parse(window.location.hash.slice(1) || undefined);
+
+/** The conversation's timeline focused on the turn the hash names, e.g. `#turn-2`. */
+function FocusedTimeline() {
+  const [turnId, setTurnId] = useState(hashTimelineFocus);
+  useEffect(() => {
+    const update = () => setTurnId(hashTimelineFocus());
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return (
+    <div style={{ padding: 16 }}>
+      <ConversationTimeline
+        onSelectTurn={() => undefined}
+        turns={turns.slice(0, focusedTimelineTurnCount)}
+        {...(query.focusExpands === undefined
+          ? {}
+          : { focusExpands: query.focusExpands === "true" })}
+        {...(turnId ? { focus: { turnId } } : {})}
+      />
+    </div>
+  );
+}
+
 const views: Record<typeof query.view, () => ReactNode> = {
   conversation: ConversationHarness,
+  "focused-timeline": FocusedTimeline,
+  "inset-timeline": InsetTimeline,
   "pinned-list": PinnedList,
+  prompts: Prompts,
   "scrolled-host": ScrolledHost,
   timeline: TimelineHarness,
+  "tool-calls": ToolCalls,
   "turn-list": TurnList,
 };
 const View = views[query.view];

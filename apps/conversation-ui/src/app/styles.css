@@ -5,6 +5,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Public API: the horizontal inset of every Timeline plot's bars, markers, crosshair and ticks.
+   Registered so it inherits from any ancestor a consumer sets it on, and reads 12px otherwise. */
+@property --timeline-plot-inset-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 12px;
+}
+
 :root {
   --background: #f8f9fc;
   --foreground: #131928;

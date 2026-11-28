@@ -186,13 +186,18 @@ describe("TurnCard tool invocations", () => {
     const triggers = screen.getAllByRole("button", { name: /tool details/ });
     expect(triggers).toHaveLength(1);
     expect(screen.getByText("Bash")).toBeTruthy();
-    expect(screen.getByText('{"command":"rg redirect"}')).toBeTruthy();
+    expect(screen.getByText("rg redirect")).toBeTruthy();
     expect(screen.getByText("240 ms")).toBeTruthy();
     expect(screen.getByText("completed")).toBeTruthy();
     expect(screen.queryByLabelText("Bash tool input")).toBeNull();
 
     triggers[0]?.focus();
     await user.keyboard("{Enter}");
+    const input = screen.getByRole("button", { name: "Input" });
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByLabelText("Bash tool input")).toBeNull();
+    expect(screen.queryByLabelText("Bash tool timing")).toBeNull();
+    await user.click(input);
     expect(screen.getByLabelText("Bash tool input").textContent).toContain(
       '"command": "rg redirect"',
     );
@@ -217,8 +222,8 @@ describe("TurnCard tool invocations", () => {
 
     const triggers = screen.getAllByRole("button", { name: "Read tool details" });
     expect(triggers).toHaveLength(2);
-    expect(screen.getByText('{"path":"README.md"}')).toBeTruthy();
-    expect(screen.getByText('{"path":"AGENTS.md"}')).toBeTruthy();
+    expect(screen.getByText("path: README.md")).toBeTruthy();
+    expect(screen.getByText("path: AGENTS.md")).toBeTruthy();
 
     const firstTrigger = triggers[0];
     if (!firstTrigger) throw new Error("expected the first Read tool trigger");
@@ -242,6 +247,7 @@ describe("TurnCard tool invocations", () => {
     expect(screen.getByLabelText("tool_result tool output").textContent).toBe(
       "orphaned observation",
     );
+    await user.click(screen.getByRole("button", { name: "Details" }));
     const timing = screen.getByLabelText("tool_result tool timing");
     expect(timing.textContent).toContain("call-9");
     expect(timing.textContent).not.toContain("Started");
@@ -277,6 +283,175 @@ describe("TurnCard tool invocations", () => {
 
     await user.click(screen.getByRole("button", { name: "Task tool details" }));
     expect(screen.getByText("This tool_call event carried no input or output.")).toBeTruthy();
+  });
+});
+
+/** Each tool shape the hosts record, and the text its collapsed row must read as. */
+const toolRowShapes: ReadonlyArray<{
+  input: unknown;
+  lines: readonly string[];
+  name: string;
+  shape: string;
+}> = [
+  {
+    input: {
+      command: "NX_BASE=origin/main just ci-test",
+      description: "Run the affected tests",
+      timeout: 600_000,
+    },
+    lines: ["Run the affected tests", "NX_BASE=origin/main just ci-test"],
+    name: "Bash",
+    shape: "claude-code Bash with a description",
+  },
+  {
+    input: { command: "git status --short" },
+    lines: ["git status --short"],
+    name: "Bash",
+    shape: "claude-code Bash without one",
+  },
+  {
+    input: { command: "/bin/bash -lc 'just ci-test'", exit_code: 0 },
+    lines: ["just ci-test"],
+    name: "command_execution",
+    shape: "codex command_execution with a -lc wrapper",
+  },
+  {
+    input: { command: String.raw`/bin/bash -c 'echo '\''done'\'' && ls'`, exit_code: 1 },
+    lines: ["echo 'done' && ls"],
+    name: "command_execution",
+    shape: "codex command_execution with a -c wrapper",
+  },
+  {
+    input: { command: "tail -f build.log", timeout_ms: 30_000 },
+    lines: ["tail -f build.log"],
+    name: "Monitor",
+    shape: "Monitor with a command",
+  },
+  {
+    input: { command: "npm test" },
+    lines: ["npm test"],
+    name: "shell",
+    shape: "Cursor shell",
+  },
+  {
+    input: { command: "bun run lint" },
+    lines: ["bun run lint"],
+    name: "bash",
+    shape: "OpenCode bash",
+  },
+  {
+    input: { query: "tailwind line-clamp webkit" },
+    lines: ["tailwind line-clamp webkit"],
+    name: "web_search",
+    shape: "codex web_search",
+  },
+  {
+    input: { query: "radix accordion data-state" },
+    lines: ["radix accordion data-state"],
+    name: "WebSearch",
+    shape: "claude-code WebSearch",
+  },
+  {
+    input: { file_path: "/repo/src/app.ts", limit: 40, offset: 10 },
+    lines: ["/repo/src/app.ts"],
+    name: "Read",
+    shape: "Read",
+  },
+  {
+    input: { content: "# notes\n", file_path: "/repo/NOTES.md" },
+    lines: ["/repo/NOTES.md"],
+    name: "Write",
+    shape: "Write",
+  },
+  {
+    input: {
+      file_path: "/repo/src/app.ts",
+      new_string: "b",
+      old_string: "a",
+      replace_all: false,
+    },
+    lines: ["/repo/src/app.ts"],
+    name: "Edit",
+    shape: "Edit",
+  },
+  {
+    input: { output_mode: "content", path: "/repo/src", pattern: "return_to" },
+    lines: ["return_to in /repo/src"],
+    name: "Grep",
+    shape: "Grep with a path",
+  },
+  {
+    input: { path: "/repo", pattern: "**/*.test.ts" },
+    lines: ["**/*.test.ts in /repo"],
+    name: "Glob",
+    shape: "Glob with a path",
+  },
+  {
+    input: {
+      description: "Review the timeline inset",
+      prompt: "Read timeline.tsx and report.",
+      subagent_type: "general-purpose",
+    },
+    lines: [
+      "Review the timeline inset",
+      "prompt: Read timeline.tsx and report., subagent_type: general-purpose",
+    ],
+    name: "Agent",
+    shape: "Agent with a description",
+  },
+  {
+    input: { command: "just dev", description: "Watch the dev server", timeout_ms: 5_000 },
+    lines: ["Watch the dev server", "just dev"],
+    name: "Monitor",
+    shape: "Monitor with a description",
+  },
+  {
+    input: { attempts: 3, dry_run: true, nested: { skip: "me" }, target: "staging" },
+    lines: ["attempts: 3, dry_run: true, target: staging"],
+    name: "deploy_preview",
+    shape: "an unknown tool with an object input",
+  },
+  {
+    input: "SELECT count(*) FROM runs",
+    lines: ["SELECT count(*) FROM runs"],
+    name: "sql",
+    shape: "a tool with a string input",
+  },
+];
+
+describe("TurnCard collapsed tool rows", () => {
+  for (const { input, lines, name, shape } of toolRowShapes) {
+    test(`reads ${shape} as plain text`, () => {
+      render(
+        <TurnCard
+          turn={turnWith([{ index: 0, input, kind: "tool_call", name, toolCallId: "call-1" }])}
+        />,
+      );
+      const row = screen.getByRole("button", { name: `${name} tool details` });
+      expect(within(row).getByText(name)).toBeTruthy();
+      const summary = document.getElementById(row.getAttribute("aria-describedby") ?? "");
+      if (!summary || !row.contains(summary)) throw new Error("expected the row's summary text");
+      expect([...summary.children].map((line) => line.textContent)).toEqual([...lines]);
+      expect(row.textContent).not.toMatch(/[{}]/);
+    });
+  }
+
+  test("shows a long command whole rather than cutting it at 200 characters", () => {
+    const command = Array.from({ length: 60 }, (_, at) => `step-${at}`).join(" && ");
+    render(
+      <TurnCard
+        turn={turnWith([
+          {
+            index: 0,
+            input: { command: `/bin/bash -lc '${command}'`, exit_code: 0 },
+            kind: "tool_call",
+            name: "command_execution",
+          },
+        ])}
+      />,
+    );
+    expect(command.length).toBeGreaterThan(500);
+    expect(screen.getByText(command)).toBeTruthy();
   });
 });
 

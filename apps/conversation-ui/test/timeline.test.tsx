@@ -244,7 +244,10 @@ test("round ticks respect measured spacing over three hours and crosshair reads 
     ].map((line) => line.textContent);
     expect(clock).toMatch(/^\d\d:\d\d$/);
     expect(offset).toBe("+1 h 30 min");
-    expect(screen.getByLabelText("Timeline crosshair").style.left).toBe("50%");
+    // Half way across the inset track, which starts and ends `--timeline-plot-inset-x` inside.
+    expect(screen.getByLabelText("Timeline crosshair").style.left).toBe(
+      "calc(var(--timeline-plot-inset-x, 12px) + 0.5 * (100% - 2 * var(--timeline-plot-inset-x, 12px)))",
+    );
     fireEvent.pointerLeave(plot);
     expect(screen.queryByLabelText("Timeline crosshair")).toBeNull();
     rerender(

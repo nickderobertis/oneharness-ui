@@ -43,6 +43,25 @@ Every transcript turn has `data-turn-id`; tool, agent message and reasoning entr
 `data-event-index`, and tool entries, when reported, `data-tool-call-id`. Paired call/result entries use the call's index.
 Selectors and scrolling are scoped to each rendered instance.
 
+`ConversationTimeline` takes `focusExpands?: boolean` (default `true`). By default a focus, or
+a change of focus, expands the chart to its lanes; its Collapse and Expand controls then work as
+usual until the focus changes again. With `focusExpands={false}` the chart starts collapsed to its
+single overlay row and a focus only marks the focused turn's bar, leaving Expand and Collapse to
+the reader.
+
+A turn's prompt longer than 12 rendered lines shows its first 12 with a "Show full prompt" toggle
+that expands it in place. A collapsed tool call reads as its input's `description`, when it has
+one, above a plain-text summary of the call (its command, file path, pattern or query, or else its
+top-level scalar fields as `key: value`), wrapped to three lines and shown whole once the call is
+opened. The raw input JSON and the call ID sit behind the opened call's collapsed Input section.
+
+Every `Timeline` plot lays out its bars, markers, crosshair and axis ticks inside a horizontal
+inset read from the CSS custom property `--timeline-plot-inset-x` (default `12px`, registered
+with `@property` as an inherited `<length>` by the stylesheet), so the range's first and last
+instants, and the edge tick labels, sit that far inside the plot's frame. Set it on any ancestor
+to align a host's own chart containers with the plot; a time maps to the same x on the bars and
+the axis at any inset.
+
 `Timeline` accepts `ticks?: { minSpacingPx?: number }` (default spacing: 80 px).
 Axis markers use round second, minute or hour intervals and adapt to plot width and
 zoom. `crosshair?: boolean` defaults to `true`: hovering the plot shows a vertical

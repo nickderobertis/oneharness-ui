@@ -14,17 +14,12 @@ export function parseJsonText(source: string): unknown | undefined {
   }
 }
 
-function toJsonText(value: unknown, indent = 2): string {
+function toJsonText(value: unknown): string {
   try {
-    return JSON.stringify(value, null, indent) ?? String(value);
+    return JSON.stringify(value, null, 2) ?? String(value);
   } catch {
     return String(value);
   }
-}
-
-/** One-line JSON for dense summaries such as a collapsed tool row. */
-export function compactJsonText(value: unknown): string {
-  return toJsonText(value, 0);
 }
 
 function tokenClass(value: string, isKey: boolean): string {
