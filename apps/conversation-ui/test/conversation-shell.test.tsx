@@ -355,11 +355,12 @@ describe("ConversationShell", () => {
     expect(screen.getAllByText("0")).toHaveLength(2);
     expect(screen.getAllByText("Not reported")).toHaveLength(2);
 
-    expect(screen.getByText('{"command":"rg redirect"}')).toBeTruthy();
+    expect(screen.getByText("rg redirect")).toBeTruthy();
     expect(screen.getByText("1.2 s")).toBeTruthy();
     expect(screen.getByText("completed")).toBeTruthy();
 
     await user.click(screen.getByLabelText("Bash tool details"));
+    await user.click(screen.getByRole("button", { name: "Input" }));
     const toolInput = screen.getByLabelText("Bash tool input");
     expect(toolInput.textContent).toContain('"command": "rg redirect"');
     expect(toolInput.querySelector(".hljs-attr")?.textContent).toBe('"command"');
@@ -779,7 +780,9 @@ describe("ConversationShell", () => {
     live?.push(toolEvent);
     const grep = await screen.findByLabelText("Grep tool details");
     expect(screen.getAllByLabelText("Grep tool details")).toHaveLength(1);
-    await userEvent.setup().click(grep);
+    const reader = userEvent.setup();
+    await reader.click(grep);
+    await reader.click(screen.getByRole("button", { name: "Input" }));
     expect(screen.getByLabelText("Grep tool input").textContent).toContain('"return_to"');
     expect(screen.getAllByRole("article").map((item) => item.getAttribute("aria-label"))).toEqual([
       "Turn session-1-0 from claude-code",

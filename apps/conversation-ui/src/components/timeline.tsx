@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -81,6 +82,8 @@ export interface TimelineProps<Payload> {
 type Range = { end: number; start: number };
 type TimelineView = {
   axis: RefObject<HTMLDivElement | null>;
+  /** The inset box the bars, markers and ticks are laid out across. */
+  track: RefObject<HTMLDivElement | null>;
   brushStart: (clientX: number) => void;
   finishBrush: (clientX: number) => void;
   range: Range;
@@ -98,6 +101,13 @@ const laneColors: readonly [string, string, string, string, string, string, stri
   "bg-spectrum-yellow",
 ];
 const implicitLaneId = "__timeline_implicit_lane__";
+// React warns of a layout effect while rendering on a server, where there is nothing to measure.
+const useBeforePaintEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+/**
+ * The plot's horizontal inset, a public CSS custom property the stylesheet registers with a 12px
+ * initial value; the fallback holds for a consumer that renders without that stylesheet.
+ */
+const plotInset = "var(--timeline-plot-inset-x, 12px)";
 
 /** Stable FNV-1a hashing makes color independent of render and item order. */
 export function timelineLaneColor(laneId: string): (typeof laneColors)[number] {
@@ -252,6 +262,7 @@ function useTimelineView(
   const [view, setView] = useState<Range | null>(null);
   const [brushOrigin, setBrushOrigin] = useState<number | null>(null);
   const axis = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   const controlled =
     controlledRange && controlledRange[1] > controlledRange[0]
       ? { end: controlledRange[1], start: controlledRange[0] }
@@ -263,7 +274,7 @@ function useTimelineView(
     if (!controlledRange) setView(next);
   };
   const coordinate = (clientX: number) => {
-    const bounds = axis.current?.getBoundingClientRect();
+    const bounds = track.current?.getBoundingClientRect();
     const width = bounds?.width || 1_000;
     return (
       range.start +
@@ -282,6 +293,7 @@ function useTimelineView(
       setBrushOrigin(null);
     },
     range,
+    track,
     reset: () => {
       onRangeChange?.([fullRange.start, fullRange.end]);
       if (!controlledRange) setView(null);
@@ -346,13 +358,14 @@ export function Timeline<Payload>({
     return { end: rawEnd > start ? rawEnd : start + 1, start };
   }, [validItems, validMarkers]);
   const timelineView = useTimelineView(fullRange, controlledRange, onRangeChange);
-  const { axis, range } = timelineView;
+  const { axis, range, track } = timelineView;
   const hover = useTimelineHover(validItems, validMarkers, range, onHover);
-  const grid = useRef<HTMLDivElement>(null);
   const hasEvents = validItems.length > 0 || validMarkers.length > 0;
-  useEffect(() => {
+  // Measured before paint, so no frame lays the axis out for the 1,000px default: a tick placed
+  // for that width overshoots the real track's edge once its percentage is applied to it.
+  useBeforePaintEffect(() => {
     if (!hasEvents) return;
-    const element = axis.current;
+    const element = track.current;
     if (!element) return;
     const measure = () => setPlotWidth(element.getBoundingClientRect().width || 1_000);
     measure();
@@ -360,7 +373,7 @@ export function Timeline<Payload>({
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [axis, hasEvents]);
+  }, [track, hasEvents]);
   useEffect(() => {
     const plot = axis.current;
     const selected = selectedId ? plot?.querySelector('[data-selected="true"]') : null;
@@ -499,19 +512,14 @@ export function Timeline<Payload>({
           aria-label="Timeline plot. Scroll to zoom or drag to select a range."
           className="relative touch-none select-none overflow-hidden rounded-lg border bg-muted/40 pb-3 pt-7"
           onPointerMove={(event) => {
-            // Ratios are of the padding box, which the crosshair's `left` and the bars share.
-            const plot = event.currentTarget;
-            const bounds = plot.getBoundingClientRect();
+            // Ratios are of the inset track, which the bars, the axis and the crosshair share.
+            const bounds = (track.current ?? event.currentTarget).getBoundingClientRect();
             const ratio = Math.min(
               1,
-              Math.max(
-                0,
-                (event.clientX - bounds.left - plot.clientLeft) /
-                  (plot.clientWidth || bounds.width || 1_000),
-              ),
+              Math.max(0, (event.clientX - bounds.left) / (bounds.width || 1_000)),
             );
             setHoverRatio(ratio);
-            const gridTop = grid.current?.getBoundingClientRect().top ?? bounds.top;
+            const gridTop = bounds.top;
             hover.resolve(
               range.start + ratio * rangeDuration,
               event.target,
@@ -533,12 +541,15 @@ export function Timeline<Payload>({
             timelineView.zoom(event.clientX, event.deltaY);
           }}
           ref={axis}
+          style={{ paddingInline: plotInset }}
         >
           {crosshair && readout !== null ? (
             <div
               aria-label="Timeline crosshair"
               className="pointer-events-none absolute inset-y-0 z-30 w-0.5 -translate-x-1/2 bg-foreground shadow-[0_0_0_1px_var(--card)]"
-              style={{ left: `${(hoverRatio ?? 0) * 100}%` }}
+              style={{
+                left: `calc(${plotInset} + ${hoverRatio ?? 0} * (100% - 2 * ${plotInset}))`,
+              }}
             >
               <span
                 className="absolute top-0 flex flex-col items-center whitespace-nowrap rounded-sm border bg-popover px-1 text-[10px] leading-3 text-popover-foreground shadow-sm"
@@ -549,7 +560,7 @@ export function Timeline<Payload>({
               </span>
             </div>
           ) : null}
-          <div className="relative grid gap-2" ref={grid} style={{ containerType: "inline-size" }}>
+          <div className="relative grid gap-2" ref={track} style={{ containerType: "inline-size" }}>
             {rows.map((lane) => (
               <div
                 className="relative h-6 border-b border-border/60"

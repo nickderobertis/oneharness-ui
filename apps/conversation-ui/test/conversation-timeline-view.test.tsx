@@ -79,3 +79,54 @@ test("focus selects the tool, including paired result indices, without scrolling
     screen.getByRole("button", { name: "worker turn, point event" }).getAttribute("aria-current"),
   ).toBe("true");
 });
+
+test("Collapse works under a focus, a new focus expands again, and focusExpands false only marks", async () => {
+  const user = userEvent.setup();
+  const turns = [turn, { ...turn, id: "turn-2", timestamp: "2026-08-04T12:00:05Z" }];
+  const lanes = () => screen.getAllByTestId("timeline-lane").length;
+  const marked = () =>
+    screen
+      .getAllByRole("button", { name: "worker turn, point event" })
+      .filter((bar) => bar.getAttribute("aria-current") === "true")
+      .map((bar) => bar.dataset.turnId);
+  const { rerender } = render(
+    <ConversationTimeline focus={{ turnId: "turn-1" }} onSelectTurn={() => {}} turns={turns} />,
+  );
+  expect(lanes()).toBe(2);
+  await user.click(screen.getByRole("button", { name: "Collapse timeline" }));
+  expect(lanes()).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Expand timeline" }));
+  expect(lanes()).toBe(2);
+  await user.click(screen.getByRole("button", { name: "Collapse timeline" }));
+  rerender(
+    <ConversationTimeline focus={{ turnId: "turn-2" }} onSelectTurn={() => {}} turns={turns} />,
+  );
+  expect(lanes()).toBe(2);
+  expect(marked()).toEqual(["turn-2"]);
+
+  rerender(
+    <ConversationTimeline
+      focus={{ turnId: "turn-1" }}
+      focusExpands={false}
+      onSelectTurn={() => {}}
+      turns={turns}
+    />,
+  );
+  // The chart is back to the reader's own state, collapsed, with the new focus only marked.
+  expect(lanes()).toBe(1);
+  expect(marked()).toEqual(["turn-1"]);
+  await user.click(screen.getByRole("button", { name: "Expand timeline" }));
+  expect(lanes()).toBe(2);
+  await user.click(screen.getByRole("button", { name: "Collapse timeline" }));
+  expect(lanes()).toBe(1);
+  rerender(
+    <ConversationTimeline
+      focus={{ turnId: "turn-2" }}
+      focusExpands={false}
+      onSelectTurn={() => {}}
+      turns={turns}
+    />,
+  );
+  expect(lanes()).toBe(1);
+  expect(marked()).toEqual(["turn-2"]);
+});

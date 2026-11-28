@@ -149,39 +149,32 @@ describe("native desktop fixture", () => {
         (record) => requiredString(record, "name") === "stopped-tool-session",
       );
       if (!stoppedSummary) throw new Error("stopped fixture was not listed");
-      const stopped = await invoke([
-        "history",
-        "show",
-        requiredString(stoppedSummary, "id"),
-        "--format",
-        "json",
-        "--compact",
-        "--all-projects",
-        "--history-dir",
-        historyDir,
-      ]);
+      const failedSummary = listed.find(
+        (record) => requiredString(record, "name") === "recoverable-failure",
+      );
+      if (!failedSummary) throw new Error("recoverable fixture was not listed");
+      // The two records are independent reads, so they share one CLI start's worth of the
+      // test's time budget rather than two in turn.
+      const show = (summary: JsonObject) =>
+        invoke([
+          "history",
+          "show",
+          requiredString(summary, "id"),
+          "--format",
+          "json",
+          "--compact",
+          "--all-projects",
+          "--history-dir",
+          historyDir,
+        ]);
+      // llmlint: ignore[expensive_tests_stay_behind_their_own_edge] This diff only makes this existing read cheaper; the fixture-integration target inherits the desktop app's conversation-ui dependency, as the block below records, and moving it to its own project is a graph change outside this edit.
+      const [stopped, failed] = await Promise.all([show(stoppedSummary), show(failedSummary)]);
       expect(stopped).toHaveLength(45);
       expect(stopped[0]).toMatchObject({
         schema_version: "1.2",
         session_id: "native-stopped-session",
         status: "timeout",
       });
-
-      const failedSummary = listed.find(
-        (record) => requiredString(record, "name") === "recoverable-failure",
-      );
-      if (!failedSummary) throw new Error("recoverable fixture was not listed");
-      const failed = await invoke([
-        "history",
-        "show",
-        requiredString(failedSummary, "id"),
-        "--format",
-        "json",
-        "--compact",
-        "--all-projects",
-        "--history-dir",
-        historyDir,
-      ]);
       expect(failed[0]).toMatchObject({
         failure_kind: "rate_limit",
         session_id: "native-failed-session",

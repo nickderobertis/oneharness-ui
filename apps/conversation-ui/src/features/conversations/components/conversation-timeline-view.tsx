@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import { Timeline } from "@/components/timeline";
 import { conversationTimeline } from "../conversation-timeline";
+import { useFocusExpansion } from "../hooks/use-focus-expansion";
 import type { Conversation, ConversationFocus } from "../presentational-types";
 import { pairToolEvents } from "../tool-invocations";
 
@@ -10,6 +10,11 @@ export interface ConversationTimelineProps {
   cursor?: number;
   focus?: ConversationFocus;
   expanded?: boolean;
+  /**
+   * Whether a focus, or a change of focus, expands the chart to its lanes (default `true`). With
+   * `false` a focus only marks its bar, and the chart stays as the reader left it.
+   */
+  focusExpands?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   onSelectTurn: (id: string) => void;
   selectedTurnId?: string;
@@ -20,13 +25,13 @@ export function ConversationTimeline({
   cursor,
   focus,
   expanded,
+  focusExpands = true,
   onExpandedChange,
   onSelectTurn,
   selectedTurnId,
   turns,
 }: ConversationTimelineProps) {
-  const [internalExpanded, setInternalExpanded] = useState(false);
-  const renderedExpanded = expanded ?? internalExpanded;
+  const expansion = useFocusExpansion({ expanded, focus, focusExpands, onExpandedChange });
   const timeline = conversationTimeline({ turns });
   const focusedTurn = turns.find((turn) => turn.id === focus?.turnId);
   const focusedTool =
@@ -47,11 +52,8 @@ export function ConversationTimeline({
   return (
     <Timeline
       {...(cursor === undefined ? {} : { cursor })}
-      expanded={focus ? true : renderedExpanded}
-      onExpandedChange={(value) => {
-        if (expanded === undefined) setInternalExpanded(value);
-        onExpandedChange?.(value);
-      }}
+      expanded={expansion.expanded}
+      onExpandedChange={expansion.setExpanded}
       getFailureExcerpt={(item) => item.payload.turn.failureKind}
       items={timeline.items}
       label="Conversation timeline"

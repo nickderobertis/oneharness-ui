@@ -454,7 +454,16 @@ async function expectPlacedFromFirstFrame(page: Page, name: PinnedFocusName, sin
   return placed;
 }
 
-const fittingFocuses = ["prompt", "answer", "end", "message", "reasoning", "tool"] as const;
+// A prompt of several screens is clamped to 12 lines, so its focus fits under the pin as well.
+const fittingFocuses = [
+  "prompt",
+  "tall-prompt",
+  "answer",
+  "end",
+  "message",
+  "reasoning",
+  "tool",
+] as const;
 
 for (const name of fittingFocuses) {
   test(`a list pinned at its top opens on a ${name} focus below the fold wholly in view under the pin`, async ({
@@ -476,7 +485,7 @@ for (const name of fittingFocuses) {
   });
 }
 
-for (const name of ["tall-prompt", "tall-reasoning"] as const) {
+for (const name of ["tall-reasoning"] as const) {
   test(`a list pinned at its top opens on a ${name} focus with its top at the pin`, async ({
     page,
   }) => {

@@ -1,7 +1,7 @@
 "use client";
 
-import { Terminal } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { ChevronRight, Terminal } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import {
   Accordion,
   AccordionContent,
@@ -9,20 +9,22 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/components/utils";
 import { useFocusPlacement } from "../hooks/use-focus-placement";
+import { usePromptClamp } from "../hooks/use-prompt-clamp";
 import type { ConversationFocus, ConversationTurn } from "../presentational-types";
-import { pairToolEvents, type ToolInvocation } from "../tool-invocations";
-import { compactJsonText, JsonCode, parseJsonText } from "./json-code";
+import { pairToolEvents, type ToolInvocation, toolSummary } from "../tool-invocations";
+import { JsonCode, parseJsonText } from "./json-code";
 import { Message, MessageAvatar, MessageContent } from "./message";
 import { MessageResponse } from "./message-response";
 
 type Turn = ConversationTurn;
 
-const previewMaxLength = 200;
-const payloadClassName = "mt-0 max-h-72 whitespace-pre-wrap rounded-none border-0 text-[11px]";
+const payloadClassName = "mt-1 max-h-72 whitespace-pre-wrap p-2.5 text-xs";
 /** The class that draws a focused item's highlight in `--conversation-focus-highlight`. */
 const focusHighlightClassName = "conversation-focus-highlight";
+const sectionLabelClassName = "text-xs font-semibold uppercase tracking-[.06em] text-subtle";
 const statusTones: Readonly<Record<string, string>> = {
   completed: "text-success",
   failed: "text-destructive",
@@ -47,23 +49,12 @@ function formatDuration(durationMs: number | null): string | null {
   return `${(durationMs / 60_000).toFixed(1)} min`;
 }
 
-function previewSource(invocation: ToolInvocation): string {
-  if (invocation.input === undefined || invocation.input === null) return invocation.output ?? "";
-  return typeof invocation.input === "string"
-    ? invocation.input
-    : compactJsonText(invocation.input);
-}
-
-function previewOf(invocation: ToolInvocation): string {
-  return previewSource(invocation).split("\n", 1)[0]?.trim().slice(0, previewMaxLength) ?? "";
-}
-
 function ToolStatus({ status }: { status: string | null }) {
   if (!status) return null;
   return (
     <span
       className={cn(
-        "flex shrink-0 items-center gap-1 text-[9px] uppercase tracking-[.08em]",
+        "flex shrink-0 items-center gap-1 text-xs",
         statusTones[status] ?? "text-subtle",
       )}
     >
@@ -83,25 +74,65 @@ function ToolTiming({ invocation }: { invocation: ToolInvocation }) {
   const present = entries.filter(([, value]) => value !== null);
   if (present.length === 0) return null;
   return (
-    <dl aria-label={`${invocation.name} tool timing`} className="flex flex-wrap gap-2 px-3.5 py-2">
+    <dl
+      aria-label={`${invocation.name} tool timing`}
+      className="m-0 flex flex-wrap gap-x-3 gap-y-1 pt-1"
+    >
       {present.map(([label, value]) => (
-        <div className="flex gap-1.5" key={label}>
-          <dt className="text-[9px] uppercase text-subtle">{label}</dt>
-          <dd className="m-0 font-mono text-[10px] text-muted-foreground">{value}</dd>
+        <div className="flex min-w-0 gap-1.5" key={label}>
+          <dt className="text-xs text-subtle">{label}</dt>
+          <dd className="m-0 min-w-0 font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground">
+            {value}
+          </dd>
         </div>
       ))}
     </dl>
   );
 }
 
-function ToolSection({ children, title }: { children: ReactNode; title: string }) {
+/**
+ * The call's raw input, and its id and timing, behind one collapsed line: the row's summary
+ * already reads the input, so this is only for whoever needs the exact payload.
+ */
+function ToolInputSection({
+  hasInput,
+  invocation,
+}: {
+  hasInput: boolean;
+  invocation: ToolInvocation;
+}) {
+  const hasTiming = [
+    invocation.toolCallId,
+    invocation.startedAt,
+    invocation.finishedAt,
+    invocation.timingSource,
+  ].some((value) => value !== null);
+  if (!hasInput && !hasTiming) return null;
   return (
-    <div>
-      <h4 className="m-0 px-3.5 pt-2 text-[9px] font-bold uppercase tracking-[.08em] text-subtle">
-        {title}
-      </h4>
-      {children}
-    </div>
+    <Collapsible>
+      <CollapsibleTrigger
+        className={cn(
+          "group/input flex items-center gap-1 rounded-sm hover:text-foreground",
+          sectionLabelClassName,
+        )}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3.5 transition-transform group-data-[state=open]/input:rotate-90"
+        />
+        {hasInput ? "Input" : "Details"}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ToolTiming invocation={invocation} />
+        {hasInput ? (
+          <JsonCode
+            className={payloadClassName}
+            label={`${invocation.name} tool input`}
+            value={invocation.input}
+          />
+        ) : null}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -112,8 +143,9 @@ function ToolInvocationBlock({
   invocation: ToolInvocation;
   current: boolean;
 }) {
+  const summaryId = useId();
   const duration = formatDuration(invocation.durationMs);
-  const preview = previewOf(invocation);
+  const { description, summary } = toolSummary(invocation);
   const hasInput = invocation.input !== undefined && invocation.input !== null;
   const outputJson = invocation.output === null ? undefined : parseJsonText(invocation.output);
   return (
@@ -125,32 +157,52 @@ function ToolInvocationBlock({
       value={invocation.id}
     >
       <AccordionTrigger
+        aria-describedby={description || summary ? summaryId : undefined}
         aria-label={`${invocation.name} tool details`}
-        className="items-center gap-2 py-1.5 text-xs text-muted-foreground"
+        className="group/tool items-center gap-2 py-1.5 text-xs text-muted-foreground hover:no-underline data-[state=open]:items-start"
       >
-        <Terminal aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
-        <span className="shrink-0 font-medium text-foreground">{invocation.name}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[10px] font-normal text-subtle">
-          {preview}
+        <span
+          className={cn(
+            "flex min-w-0 flex-1 flex-wrap gap-x-2 gap-y-1 max-sm:gap-x-1.5",
+            // A lone summary centres against the name; a description and its summary, or a whole
+            // command once opened, are lines whose first one the name reads beside.
+            description ? "items-start" : "items-center group-data-[state=open]/tool:items-start",
+          )}
+        >
+          <span className="flex h-4 shrink-0 items-center">
+            <Terminal aria-hidden="true" className="size-3.5 text-primary" />
+          </span>
+          <span className="shrink-0 font-medium text-foreground group-hover/tool:underline">
+            {invocation.name}
+          </span>
+          {description || summary ? (
+            <span
+              // A phone has no width to share beside the name, duration and status, so the text
+              // takes its own line under them.
+              className="flex min-w-0 flex-1 flex-col gap-0.5 font-normal max-sm:order-last max-sm:basis-full"
+              id={summaryId}
+            >
+              {description ? (
+                <span className="[overflow-wrap:anywhere] text-foreground">{description}</span>
+              ) : null}
+              {summary ? (
+                <span className="line-clamp-3 whitespace-pre-wrap font-mono [overflow-wrap:anywhere] group-data-[state=open]/tool:line-clamp-none">
+                  {summary}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          <span className="ms-auto flex h-4 shrink-0 items-center gap-2">
+            {duration ? <span className="tabular-nums text-subtle">{duration}</span> : null}
+            <ToolStatus status={invocation.status} />
+          </span>
         </span>
-        {duration ? (
-          <span className="shrink-0 text-[10px] tabular-nums text-subtle">{duration}</span>
-        ) : null}
-        <ToolStatus status={invocation.status} />
       </AccordionTrigger>
-      <AccordionContent className="-mx-3 border-t p-0">
-        <ToolTiming invocation={invocation} />
-        {hasInput ? (
-          <ToolSection title="Input">
-            <JsonCode
-              className={payloadClassName}
-              label={`${invocation.name} tool input`}
-              value={invocation.input}
-            />
-          </ToolSection>
-        ) : null}
+      <AccordionContent className="flex flex-col gap-1.5 border-t pt-1.5 pb-2.5">
+        <ToolInputSection hasInput={hasInput} invocation={invocation} />
         {invocation.output !== null ? (
-          <ToolSection title="Output">
+          <div>
+            <h4 className={cn("m-0", sectionLabelClassName)}>Output</h4>
             {outputJson === undefined ? (
               <pre
                 aria-label={`${invocation.name} tool output`}
@@ -165,15 +217,59 @@ function ToolInvocationBlock({
                 value={outputJson}
               />
             )}
-          </ToolSection>
+          </div>
         ) : null}
         {!hasInput && invocation.output === null ? (
-          <p className="m-0 px-3.5 py-2 text-[11px] italic text-muted-foreground">
+          <p className="m-0 text-xs italic text-muted-foreground">
             This {invocation.kind} event carried no input or output.
           </p>
         ) : null}
       </AccordionContent>
     </AccordionItem>
+  );
+}
+
+/**
+ * The turn's prompt, clamped to 12 rendered lines with a toggle that shows it whole: a judge's or
+ * a worker's prompt can run to pages, which would otherwise push the turn's answer and tool calls
+ * out of reach. A prompt that fits renders as it is, without the toggle.
+ */
+function TurnPrompt({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const boxId = useId();
+  const clamp = usePromptClamp(box, text);
+  return (
+    <div className="relative">
+      <div
+        className={cn(
+          "text-[15px] leading-[1.72]",
+          !clamp.expanded && "max-h-[calc(12*1lh)] overflow-hidden",
+          clamp.clamped &&
+            "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_2.5lh),transparent_calc(100%_-_0.8lh))]",
+        )}
+        id={clamp.overflows ? boxId : undefined}
+        ref={box}
+      >
+        <MessageResponse label="User message">{text}</MessageResponse>
+      </div>
+      {clamp.overflows ? (
+        <button
+          aria-controls={boxId}
+          aria-expanded={clamp.expanded}
+          // The clamped toggle sits over the box's faded last line rather than below it, so its
+          // appearing once the box is measured moves nothing after it, and a focus placed further
+          // down the transcript stays where its first frame put it.
+          className={cn(
+            "rounded-sm text-xs font-medium text-primary hover:underline",
+            clamp.expanded ? "mt-2" : "absolute right-0 bottom-0",
+          )}
+          onClick={clamp.toggle}
+          type="button"
+        >
+          {clamp.expanded ? "Show less" : "Show full prompt"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -468,7 +564,7 @@ export function TurnCard({
                 The prompt is recorded when this run finishes.
               </p>
             ) : (
-              <MessageResponse label="User message">{turn.user}</MessageResponse>
+              <TurnPrompt text={turn.user} />
             )}
           </MessageContent>
         </Message>

@@ -391,7 +391,7 @@ async function historyLineSerializer(
 
 async function seedOversizedHistory(
   historyFile: string,
-): Promise<{ bytes: number; sessionIds: string[] }> {
+): Promise<{ bytes: number; session: string; sessionIds: string[] }> {
   // Paid model execution cannot deterministically produce a history corpus
   // above the legacy bridge limit. Derive every synthetic record from a real
   // packaged-CLI record and validate it with the SDK schema before persistence.
@@ -439,10 +439,12 @@ async function seedOversizedHistory(
   if (bytes <= maxBridgeResponseBytes) {
     throw new Error(`oversized fixture legacy response was only ${bytes} bytes`);
   }
-  return { bytes, sessionIds };
+  return { bytes, session: template.session, sessionIds };
 }
 
-async function seedPaginatedTurns(historyFile: string): Promise<string[]> {
+async function seedPaginatedTurns(
+  historyFile: string,
+): Promise<{ session: string; turnIds: string[] }> {
   const [template, serializeHistoryLines] = await Promise.all([
     readFirstHistoryRecord(historyFile),
     historyLineSerializer(historyFile),
@@ -459,7 +461,11 @@ async function seedPaginatedTurns(historyFile: string): Promise<string[]> {
     }),
   );
   await writeFile(historyFile, `${records.map(serializeHistoryLines).join("\n")}\n`);
-  return records.map((record, index) => `${record.session}-${index}`);
+  // Every rewritten record keeps the template's session, so its first record names it as well.
+  return {
+    session: template.session,
+    turnIds: records.map((record, index) => `${record.session}-${index}`),
+  };
 }
 
 export type DesktopFixture = {
@@ -583,7 +589,7 @@ export async function createDesktopFixture(
       exit_code: null,
       status: "timeout",
     });
-    const turnIds = await seedPaginatedTurns(stopped);
+    const paginated = await seedPaginatedTurns(stopped);
 
     const failed = await seed(historyDir, providerPath, {
       exit: 1,
@@ -592,15 +598,13 @@ export async function createDesktopFixture(
       stderr: "rate limit exceeded",
       stdout: '{"result":"","session_id":"native-failed-session"}',
     });
-    const [plainRecord, stoppedRecord, failedRecord] = await Promise.all([
-      readFirstHistoryRecord(plainHistory),
-      readFirstHistoryRecord(stopped),
-      readFirstHistoryRecord(failed),
-    ]);
+    // The plain and stopped sessions were read as the synthetic records' templates; reading them
+    // again would spend two more CLI processes, which Windows starts slowly, on the same answer.
+    const failedRecord = await readFirstHistoryRecord(failed);
     const sessionIds = [
-      plainRecord.session,
+      oversized.session,
       ...oversized.sessionIds,
-      stoppedRecord.session,
+      paginated.session,
       failedRecord.session,
     ];
 
@@ -616,7 +620,7 @@ export async function createDesktopFixture(
         ONEHARNESS_UI_E2E_PROVIDER_ARGV: providerArgv,
         ONEHARNESS_UI_E2E_LEGACY_HISTORY_BYTES: String(oversized.bytes),
         ONEHARNESS_UI_E2E_SESSION_IDS: JSON.stringify(sessionIds),
-        ONEHARNESS_UI_E2E_TURN_IDS: JSON.stringify(turnIds),
+        ONEHARNESS_UI_E2E_TURN_IDS: JSON.stringify(paginated.turnIds),
         ONEHARNESS_UI_E2E_WEBVIEW2_USER_DATA_DIR: webview2UserDataDir,
         ONEHARNESS_UI_HISTORY_DIR: historyDir,
         ONEHARNESS_UI_PROVIDER_BIN: providerPath,

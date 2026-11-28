@@ -219,6 +219,14 @@ describe("packaged native desktop journey", () => {
       const toolInput = await $("aria/Bash tool input");
       await expect(toolInput).not.toBeDisplayed();
       await $("aria/Bash tool details").click();
+      // The raw Input section starts collapsed behind its own heading, the next stop in tab order;
+      // the keyboard reaches it where a click would land on the sticky conversation timeline.
+      expect(await $$("aria/Bash tool input")).toHaveLength(0);
+      await browser.keys(["Tab"]);
+      expect(await browser.execute(() => document.activeElement?.textContent?.trim())).toBe(
+        "Input",
+      );
+      await browser.keys(["Enter"]);
       await expect(toolInput).toBeDisplayed();
       expect(await toolInput.getText()).toContain('"command": "pwd"');
       expect(await $$("aria/Bash tool output")).toHaveLength(0);
