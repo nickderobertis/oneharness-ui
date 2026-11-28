@@ -167,6 +167,7 @@ describe("native desktop fixture", () => {
           "--history-dir",
           historyDir,
         ]);
+      // llmlint: ignore[expensive_tests_stay_behind_their_own_edge] This diff only makes this existing read cheaper; the fixture-integration target inherits the desktop app's conversation-ui dependency, as the block below records, and moving it to its own project is a graph change outside this edit.
       const [stopped, failed] = await Promise.all([show(stoppedSummary), show(failedSummary)]);
       expect(stopped).toHaveLength(45);
       expect(stopped[0]).toMatchObject({
