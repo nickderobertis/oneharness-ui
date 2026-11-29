@@ -79,7 +79,10 @@ test("lists, selects, restores a deep link, and expands tool details", async ({
     .getByText("Tools", { exact: true });
   await expect(toolLaneLabel).toHaveCount(1);
   await expect(timeline.getByLabel("Timeline cursor")).toBeVisible();
-  const toolActivity = timeline.getByRole("button", { name: "Bash, point event" });
+  // The seeded call keeps the timings its real run recorded, so it lasts 0 or
+  // 1 ms depending on how fast that run went, and the plot draws it as a point
+  // or a span accordingly.
+  const toolActivity = timeline.getByRole("button", { name: /^Bash, (point event|span)$/ });
   await toolActivity.click();
   const selectedTurn = page.getByRole("article", { name: /from claude-code/ }).first();
   await expect
