@@ -140,7 +140,14 @@ export function createFixtureCleanup(
   hooks: FixtureRemovalHooks = {},
 ): () => Promise<void> {
   return async () => {
-    await Promise.all(paths.map(async (path) => await removeFixtureTree(path, hooks)));
+    // Every removal finishes before cleanup settles, failed or not: a caller
+    // that removes what is left must not race a removal still running, which
+    // Windows refuses with EACCES while the first deletion is pending.
+    const removals = await Promise.allSettled(
+      paths.map(async (path) => await removeFixtureTree(path, hooks)),
+    );
+    const failure = removals.find((removal) => removal.status === "rejected");
+    if (failure) throw failure.reason;
   };
 }
 
