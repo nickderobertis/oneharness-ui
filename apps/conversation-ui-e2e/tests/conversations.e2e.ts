@@ -105,6 +105,9 @@ test("lists, selects, restores a deep link, and expands tool details", async ({
   const deepLink = page.url();
   await page.goto(deepLink);
   await expect(page.getByRole("heading", { name: "tool-session" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open conversation tool-session" }),
+  ).toHaveAttribute("aria-current", "page");
 
   await page.getByRole("button", { name: /plain-session/i }).click();
   await expect(page.getByText("A concise answer")).toBeVisible();
