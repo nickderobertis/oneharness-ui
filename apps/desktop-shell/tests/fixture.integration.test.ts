@@ -6,6 +6,7 @@ import { basename, dirname, resolve } from "node:path";
 import { maxBridgeResponseBytes } from "@oneharness-ui/ipc-contract";
 import {
   createDesktopFixture,
+  createFixtureCleanup,
   deterministicDesktopEnvironment,
   FIXTURE_REMOVAL_OPTIONS,
   FIXTURE_ROOT_PREFIX,
@@ -312,6 +313,54 @@ describe("native desktop fixture", () => {
 
     expect(attempts).toBe(1);
     expect(waited).toEqual([]);
+  });
+
+  test("settles only once every tree's removal has finished, even when one fails", async () => {
+    // Windows keeps a fixture in two trees. A removal still running when cleanup
+    // rejected would race whatever the caller removes next.
+    const historyRoot = await mkdtemp(resolve(tmpdir(), FIXTURE_ROOT_PREFIX));
+    const profileRoot = await mkdtemp(resolve(tmpdir(), FIXTURE_ROOT_PREFIX));
+    let releaseProfile: () => void = () => {};
+    const profileReleased = new Promise<void>((resolve) => {
+      releaseProfile = resolve;
+    });
+    let profileStarted: () => void = () => {};
+    const profileRemoving = new Promise<void>((resolve) => {
+      profileStarted = resolve;
+    });
+    let settled = false;
+    try {
+      const cleanup = createFixtureCleanup([historyRoot, profileRoot], {
+        remove: async (path) => {
+          if (path === historyRoot) {
+            throw removalError("EACCES", "EACCES: permission denied, rmdir");
+          }
+          profileStarted();
+          await profileReleased;
+          await rm(path, FIXTURE_REMOVAL_OPTIONS);
+        },
+      });
+      const outcome = cleanup()
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        )
+        .finally(() => {
+          settled = true;
+        });
+      await profileRemoving;
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(settled).toBe(false);
+      releaseProfile();
+      expect(await outcome).toMatchObject({ code: "EACCES" });
+      expect(existsSync(profileRoot)).toBe(false);
+    } finally {
+      releaseProfile();
+      await Promise.all(
+        [historyRoot, profileRoot].map(async (path) => await rm(path, FIXTURE_REMOVAL_OPTIONS)),
+      );
+    }
   });
 
   // llmlint: ignore[tests_assert_real_behavior] This checks the static fs.rm option contract; the tests above exercise cleanup outcomes through the fixture entry point.

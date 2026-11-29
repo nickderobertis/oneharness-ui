@@ -134,7 +134,10 @@ type WatchStream = {
 
 const OPENED_FRAME = { cursor: null, kind: "opened", sessionId: "session-1", totalTurnCount: 1 };
 
-function installBridge(handler: Handler, onWatch?: (stream: WatchStream) => void) {
+function installBridge(
+  handler: Handler,
+  onWatch?: (stream: WatchStream, signal: AbortSignal | undefined) => void,
+) {
   // The host fetch API accepts several input/body representations; this test
   // double narrows the known JSON POST used by ConversationShell after routing
   // its separately shaped session and watch requests.
@@ -152,7 +155,7 @@ function installBridge(handler: Handler, onWatch?: (stream: WatchStream) => void
         push: (frame) => sink?.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`)),
       };
       stream.push(OPENED_FRAME);
-      onWatch?.(stream);
+      onWatch?.(stream, init?.signal ?? undefined);
       return new Response(body, {
         headers: { "Content-Type": "application/x-ndjson" },
         status: 200,
@@ -978,6 +981,29 @@ describe("ConversationShell", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("status", { name: "Live updates on" })).toBeNull();
   }, 30_000);
+
+  test("closes the live stream when the page goes away, without falling back to polling", async () => {
+    window.history.replaceState(null, "", "/?session=session-1");
+    let detailCalls = 0;
+    let watchSignal: AbortSignal | undefined;
+    installBridge(
+      (request) => {
+        if (request.kind === "list") return listPage([summary]);
+        detailCalls += 1;
+        return success({ conversation: detailPage(conversation), kind: "get" });
+      },
+      (_stream, signal) => {
+        watchSignal = signal;
+      },
+    );
+    render(<ConversationShell />);
+    expect(await screen.findByRole("status", { name: "Live updates on" })).toBeTruthy();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    await waitFor(() => expect(watchSignal?.aborted).toBe(true));
+    expect(detailCalls).toBe(1);
+  });
 
   test("surfaces malformed bridge responses at the UI boundary", async () => {
     installBridge(() => ({ ok: true, data: { kind: "list", conversations: "bad" } }));

@@ -308,6 +308,28 @@ describe("BridgeService watch across the SDK history stream boundary", () => {
 
     expect(frames).toMatchObject([{ kind: "opened" }]);
   }, 60_000);
+
+  test("ends a quiet session's stream as soon as the caller aborts", async () => {
+    await seedSession("quiet-session", [{ history_id: EXISTING_RUN, prompt: "Nothing follows" }]);
+    const controller = new AbortController();
+    const stream = service().watch(
+      { kind: "watch", sessionId: "quiet-session" },
+      TEST_AUTHORIZATION,
+      controller.signal,
+    );
+    expect((await stream.next()).value).toMatchObject({ kind: "opened" });
+
+    // The packaged CLI's watcher stays open and writes nothing for this
+    // session, so only the abort can end the wait for its next frame.
+    const next = stream.next();
+    controller.abort();
+    const ended = await Promise.race([
+      next,
+      new Promise<"still waiting">((wake) => setTimeout(() => wake("still waiting"), 3_000)),
+    ]);
+
+    expect(ended).toEqual({ done: true, value: undefined });
+  }, 60_000);
   // llmlint: ignore-end[e2e_not_mocked]
   // llmlint: ignore-end[tests_mirror_real_usage]
 });

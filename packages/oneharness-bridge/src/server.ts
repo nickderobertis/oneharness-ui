@@ -71,12 +71,18 @@ function watchResponse(
   headers: Readonly<Record<string, string>>,
   signal: AbortSignal,
 ): Response {
-  const frames = service.watch(input, presentedAuthorization, signal);
+  // A reader that cancels ends the watch itself, whether or not the request's
+  // own signal reports the disconnect first, so the return below can settle.
+  const stop = new AbortController();
+  if (signal.aborted) stop.abort();
+  else signal.addEventListener("abort", () => stop.abort(), { once: true });
+  const frames = service.watch(input, presentedAuthorization, stop.signal);
   const encoder = new TextEncoder();
   let pending: Promise<IteratorResult<BridgeStreamFrame>> | undefined;
   return new Response(
     new ReadableStream<Uint8Array>({
       async cancel() {
+        stop.abort();
         await frames.return(undefined);
       },
       async pull(controller) {

@@ -182,6 +182,13 @@ jobs:
           git fetch --no-tags origin "$GITHUB_BASE_REF"
           base="$(git merge-base HEAD "origin/$GITHUB_BASE_REF")"
           NX_BASE="$base" NX_HEAD=HEAD just check-affected
+      - name: Upload browser journey failure evidence
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          if-no-files-found: ignore
+          name: conversation-ui-e2e-${{ github.job }}-${{ matrix.os }}
+          path: apps/conversation-ui-e2e/test-results/playwright
 
   full-check:
     name: full-check (${{ matrix.os }})
@@ -216,6 +223,13 @@ jobs:
         run: just bootstrap
       - name: Full gate
         run: just check
+      - name: Upload browser journey failure evidence
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          if-no-files-found: ignore
+          name: conversation-ui-e2e-${{ github.job }}-${{ matrix.os }}
+          path: apps/conversation-ui-e2e/test-results/playwright
 
   # The release sits after the broader tier: semantic-release runs for a commit
   # on main only when every full-check variant for that commit succeeded, so a
