@@ -42,6 +42,16 @@ const MAX_ERROR_DETAIL_CHARACTERS = 16_384;
 // yet, so the unresolved-event buffer stays small and self-trimming.
 export const MAX_PENDING_WATCH_RUNS = 32;
 export const MAX_PENDING_WATCH_EVENTS = 256;
+const ABORTED = Symbol("aborted");
+
+/// Settles once `signal` aborts, and never when there is no signal.
+function abortion(signal: AbortSignal | undefined): Promise<typeof ABORTED> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) resolve(ABORTED);
+    signal?.addEventListener("abort", () => resolve(ABORTED), { once: true });
+  });
+}
+
 export const authorizationSchema = z.string().min(32).max(256);
 const environmentValueSchema = z.string().max(32_768);
 const CLI_ENVIRONMENT_KEYS = [
@@ -640,10 +650,14 @@ export class BridgeService {
       });
       // Iterate by hand so closing this stream never waits on the upstream
       // watcher's own teardown; a caller that stops reading must return at once.
+      // A quiet session sends nothing for as long as it stays quiet, so the
+      // wait for the next envelope also ends when the caller aborts: otherwise
+      // a closed tab would hold this stream open until oneharness next wrote.
+      const stopped = abortion(signal);
       try {
         while (!signal?.aborted) {
-          const next = await envelopes.next();
-          if (next.done) break;
+          const next = await Promise.race([envelopes.next(), stopped]);
+          if (next === ABORTED || next.done) break;
           const envelope = HistoryStreamEnvelopeSchema.parse(next.value);
           if (envelope.type === "event") {
             const { harness, run_id: runId } = envelope.line;
