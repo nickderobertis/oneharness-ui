@@ -143,6 +143,13 @@ export function useConversationStream(sessionId: string | null, enabled: boolean
         withToolEvent(current, frame.turnId, frame.tool),
       );
     };
+    // A page being unloaded tears its fetches down, which would otherwise read
+    // as a dropped stream and send a refetch from a page that is going away.
+    // Closing the stream first also tells the sidecar the reader has left.
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted) controller.abort();
+    };
+    window.addEventListener("pagehide", leave);
     setError(null);
     watchBridge({ kind: "watch", sessionId }, apply, controller.signal)
       .catch(fallBackToPolling)
@@ -150,6 +157,7 @@ export function useConversationStream(sessionId: string | null, enabled: boolean
         if (!controller.signal.aborted) setLive(false);
       });
     return () => {
+      window.removeEventListener("pagehide", leave);
       controller.abort();
       setLive(false);
     };
