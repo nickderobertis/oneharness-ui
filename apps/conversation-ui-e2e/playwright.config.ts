@@ -31,6 +31,7 @@ export default defineConfig({
     // llmlint: ignore-end[secrets_stay_server_side]
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
+    video: "retain-on-failure",
   },
   webServer: [
     {
