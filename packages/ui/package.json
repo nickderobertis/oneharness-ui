@@ -24,6 +24,15 @@
     "access": "public",
     "provenance": true
   },
+  "dependencies": {
+    "hast-util-to-jsx-runtime": "^2.0.0",
+    "html-url-attributes": "^3.0.0",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.0.0",
+    "unified": "^11.0.0",
+    "unist-util-visit": "^5.0.0",
+    "vfile": "^6.0.0"
+  },
   "scripts": {
     "build": "tsdown --fail-on-warn && bun run build:css",
     "build:css": "bun ./scripts/build-css.ts",
