@@ -1,4 +1,4 @@
-import Markdown from "react-markdown";
+import Markdown, { type Options as MarkdownOptions } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import { JsonCode, parseJsonText } from "./json-code";
 
@@ -31,6 +31,15 @@ const allowedMarkdownElements = [
   "ul",
 ] as const;
 
+/**
+ * rehype-highlight builds a fresh lowlight instance, registering every language, each time a
+ * processor carrying it is frozen, and react-markdown freezes a new processor per message. Build
+ * that transform once and hand every processor the same one, so a conversation of many messages
+ * pays the highlighter's setup once instead of once per message.
+ */
+const highlightCode = rehypeHighlight();
+const rehypePlugins: MarkdownOptions["rehypePlugins"] = [() => highlightCode];
+
 export function MessageResponse({ children, label }: { children: string; label: string }) {
   const json = parseJsonText(children);
   if (json !== undefined) {
@@ -39,8 +48,8 @@ export function MessageResponse({ children, label }: { children: string; label: 
   return (
     <div className="message-markdown">
       <Markdown
-        allowedElements={[...allowedMarkdownElements]}
-        rehypePlugins={[rehypeHighlight]}
+        allowedElements={allowedMarkdownElements}
+        rehypePlugins={rehypePlugins}
         skipHtml={true}
       >
         {children}
