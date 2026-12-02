@@ -1,6 +1,7 @@
 /**
  * Renders a conversation through the built `@oneharness/ui` entry in a fresh process and reports,
- * as one JSON line, how many code highlighters were constructed and how long the render took.
+ * as one JSON line, how many code highlighters and Markdown processors were built and how long the
+ * render took.
  *
  * Usage: `bun test/fixtures/render-conversation.ts <message count>` (run from `packages/ui`).
  *
@@ -28,6 +29,32 @@ const newInstance = highlightCore.newInstance;
 highlightCore.newInstance = (...args: unknown[]) => {
   constructions += 1;
   return newInstance.apply(highlightCore, args);
+};
+
+const { unified } = await import(Bun.resolveSync("unified", import.meta.dir));
+type CountedProcessor = {
+  frozen?: boolean;
+  freeze: (...args: unknown[]) => unknown;
+  parse: (...args: unknown[]) => unknown;
+};
+const processorPrototype = Object.getPrototypeOf(unified) as CountedProcessor;
+let processorFreezes = 0;
+const parsingProcessors = new WeakSet<object>();
+let parsingProcessorCount = 0;
+const freeze = processorPrototype.freeze;
+processorPrototype.freeze = function (this: CountedProcessor, ...args: unknown[]) {
+  if (!this.frozen) {
+    processorFreezes += 1;
+  }
+  return freeze.apply(this, args);
+};
+const parse = processorPrototype.parse;
+processorPrototype.parse = function (this: CountedProcessor, ...args: unknown[]) {
+  if (!parsingProcessors.has(this)) {
+    parsingProcessors.add(this);
+    parsingProcessorCount += 1;
+  }
+  return parse.apply(this, args);
 };
 
 const { TurnCard } = await import("@oneharness/ui");
@@ -59,8 +86,10 @@ const renderMs = performance.now() - started;
 
 console.log(
   JSON.stringify({
-    constructions,
     highlightedBlocks: html.split('class="hljs language-').length - 1,
+    highlighterConstructions: constructions,
+    parsingProcessors: parsingProcessorCount,
+    processorFreezes,
     renderMs,
   }),
 );

@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { TurnCard } from "@oneharness/ui";
+import { MessageResponse, TurnCard } from "@oneharness/ui";
 import { cleanup, render } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
+import Markdown from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
 import { runPhase } from "./phase-runner.ts";
 
 afterEach(cleanup);
@@ -71,8 +74,44 @@ describe("Markdown code highlighting", () => {
     }
   });
 
+  test("renders Markdown exactly as react-markdown did, filtering included", () => {
+    // The element allowlist and options MessageResponse passed to react-markdown before it shared
+    // one processor across messages.
+    const allowedElements = [
+      ...["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6"],
+      ...["hr", "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th"],
+      ...["thead", "tr", "ul"],
+    ];
+    const samples = [
+      "# Title\n\n## Section\n\nSome *em*, **strong**, `inline code` and a [link](https://example.test/a?b=1).",
+      "- one\n- two\n  1. nested\n\n> quoted\n> text\n\n---\n\nline  \nbreak",
+      "[unsafe](javascript:alert(1)) [mail](mailto:a@example.test) [relative](/docs#x) <https://auto.test>",
+      "![an image](https://example.test/i.png) stays out, its alt with it.",
+      'Raw <b>bold</b> and <script>alert("x")</script> HTML is dropped.\n\n<div>block html</div>',
+      "```js\nconst answer = 42;\n```\n\n```\nunlabelled\n```\n\n```not-a-language\nleft alone\n```",
+      "| a | b |\n| - | - |\n| 1 | 2 |\n\n~~strike~~ is plain without GFM.",
+      "",
+    ];
+    for (const sample of samples) {
+      const expected = renderToStaticMarkup(
+        <div className="message-markdown">
+          <Markdown
+            allowedElements={allowedElements}
+            rehypePlugins={[rehypeHighlight]}
+            skipHtml={true}
+          >
+            {sample}
+          </Markdown>
+        </div>,
+      );
+      expect(
+        renderToStaticMarkup(<MessageResponse label="Message">{sample}</MessageResponse>),
+      ).toBe(expected);
+    }
+  });
+
   test(
-    "constructs the code highlighter once for a conversation of many messages",
+    "builds the code highlighter and its Markdown processor once for a conversation of many messages",
     async () => {
       const result = await runPhase({
         command: [process.execPath, "test/fixtures/render-conversation.ts", "60"],
@@ -81,11 +120,15 @@ describe("Markdown code highlighting", () => {
         timeoutMs: RENDER_TIMEOUT_MS,
       });
       const report = JSON.parse(result.stdout.trim()) as {
-        constructions: number;
         highlightedBlocks: number;
+        highlighterConstructions: number;
+        parsingProcessors: number;
+        processorFreezes: number;
       };
       expect(report.highlightedBlocks).toBe(60);
-      expect(report.constructions).toBe(1);
+      expect(report.highlighterConstructions).toBe(1);
+      expect(report.processorFreezes).toBe(1);
+      expect(report.parsingProcessors).toBe(1);
     },
     RENDER_TIMEOUT_MS + 10_000,
   );
