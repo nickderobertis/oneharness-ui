@@ -1,0 +1,25 @@
+# Every budgets file in this repository and where CI saves its results: the Nx target that measures
+# it, the report that target saves and the job that uploads that report as
+# `budget-check-results-<job>` for the `budget-results` collector, or why CI does not measure it.
+# `.github/tests/policy.test.mjs` compares this list with the budgets files, workflows and Nx targets.
+schema_version: 1
+files:
+  .github/budgets.yaml:
+    budgets: [oneharness-ui-macos-jobs-per-run, oneharness-ui-macos-runs-per-change]
+    measured:
+      target: github-workflows:budgets
+      report: budget-reports/github-workflows.json
+      workflow: check.yml
+      job: check
+  apps/conversation-ui-e2e/budgets.yaml:
+    budgets: [oneharness-ui-crosshair-line-contrast, oneharness-ui-crosshair-readout-contrast, oneharness-ui-focus-highlight-contrast]
+    measured:
+      target: conversation-ui-e2e:budgets
+      report: budget-reports/conversation-ui-e2e.json
+      workflow: check.yml
+      job: check
+  pool-maintenance/budgets.yaml:
+    budgets: [oneharness-ui-pool-maintenance-seconds]
+    not_measured: >-
+      It times pool maintenance on the warm host pool it protects (`just budgets`); no CI runner
+      holds that pool, so no CI job measures it.

@@ -17,7 +17,7 @@
       "cache": false,
       "dependsOn": ["test"],
       "inputs": ["policy"],
-      "command": "node .github/check-budgets.mjs"
+      "command": "bunx onebudgetspec check .github/budgets.yaml --save-results budget-reports/github-workflows.json"
     },
     "lint": { "command": "just lint-workflows" },
     "typecheck": { "command": "node .github/check-syntax.mjs && bunx tsc -p .github/tsconfig.json" }

@@ -7,6 +7,7 @@ node_modules/
 out/
 target/
 test-results/
+budget-reports/
 playwright-report/
 shots/current/
 shots/verify/
