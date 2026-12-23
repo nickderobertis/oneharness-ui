@@ -88,8 +88,8 @@ function withStatus(source) {
   const condition = String(source ?? '').replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
   return /\b(always|success|failure|cancelled)\s*\(/.test(condition) ? condition : `success()${condition ? ` && (${condition})` : ''}`;
 }
-/** @param {import('./contracts.js').Job | undefined} job @param {string} site @param {string[]} problems */
-function collector(job, site, problems) {
+/** @param {import('./contracts.js').Job | undefined} job @param {string} site @param {Set<string>} uploads @param {string[]} problems */
+function collector(job, site, uploads, problems) {
   if (!job) { problems.push(`${site} is missing; restore the budget-results collector`); return; }
   const permissions = field(job, 'permissions') === undefined ? undefined : object(field(job, 'permissions'), `${site} permissions`);
   if (JSON.stringify(Object.entries(permissions ?? {}).sort()) !== JSON.stringify(Object.entries(collectorPermissions).sort())) problems.push(`${site} must hold exactly contents: read, actions: read and pull-requests: write`);
@@ -98,7 +98,9 @@ function collector(job, site, problems) {
   const action = steps.find(step => collectorAction.test(step.uses ?? ''));
   if (!action) { problems.push(`${site} must use a released nickderobertis/onebudgetspec-github-action`); return; }
   if (action.with?.['collect-only'] !== true) problems.push(`${site} must set collect-only: true, so it runs no budget command and fails on none`);
-  if (typeof action.with?.['saved-results-artifacts'] !== 'string') problems.push(`${site} must read saved-results-artifacts`);
+  const pattern = action.with?.['saved-results-artifacts'];
+  if (typeof pattern !== 'string') problems.push(`${site} must read saved-results-artifacts`);
+  else for (const name of uploads) if (!matches(pattern, name)) problems.push(`${site} does not read ${name}`);
   const concurrency = field(job, 'concurrency') === undefined ? undefined : object(field(job, 'concurrency'), `${site} concurrency`);
   if (!concurrency || concurrency['cancel-in-progress'] !== false) problems.push(`${site} must declare a concurrency group that never cancels a run in progress`);
 }
@@ -159,7 +161,7 @@ export function auditBudgetResults(sources) {
     uploads.add(name);
   }
   const pullRequest = sources.workflows['check.yml']?.jobs['budget-results'];
-  collector(pullRequest, 'check.yml:budget-results', problems);
+  collector(pullRequest, 'check.yml:budget-results', uploads, problems);
   if (pullRequest) {
     const needs = typeof pullRequest.needs === 'string' ? [pullRequest.needs] : pullRequest.needs ?? [];
     for (const measured of Object.values(sources.list).flatMap(listed => listed.measured ?? [])) if (measured.workflow === 'check.yml' && !needs.includes(measured.job)) problems.push(`check.yml:budget-results must run after ${measured.job}`);
@@ -167,8 +169,6 @@ export function auditBudgetResults(sources) {
       const context = { github: { event_name: 'pull_request', event: {} }, needs: Object.fromEntries(needs.map(need => [need, { result, outputs: {} }])) };
       if (!truthy(evaluate(withStatus(pullRequest.if), context))) problems.push(`check.yml:budget-results must collect on every pull request, also when ${needs.join(', ')} ended ${result}`);
     }
-    const pattern = pullRequest.steps?.find(step => collectorAction.test(step.uses ?? ''))?.with?.['saved-results-artifacts'];
-    for (const name of uploads) if (typeof pattern === 'string' && !matches(pattern, name)) problems.push(`check.yml:budget-results does not read ${name}`);
   }
   const pushes = Object.entries(sources.workflows).filter(([, workflow]) => {
     const job = workflow.jobs['budget-results'];
@@ -181,7 +181,7 @@ export function auditBudgetResults(sources) {
     const on = /** @type {Record<string, { branches?: string[] } | null>} */ (workflow.on);
     if (Object.keys(on).join() !== 'push' || on.push?.branches?.join() !== 'main') problems.push(`${file} must run only on pushes to main, so no other event shares its groups`);
     const job = workflow.jobs['budget-results'];
-    collector(job, `${file}:budget-results`, problems);
+    collector(job, `${file}:budget-results`, uploads, problems);
     if (Object.keys(workflow.jobs).length !== 1 || job?.needs !== undefined) problems.push(`${file} must hold budget-results alone, needing no other job`);
     for (const [site, value] of [[`${file} workflow`, field(workflow, 'concurrency')], [`${file}:budget-results`, job && field(job, 'concurrency')]]) {
       const concurrency = value === undefined ? undefined : object(value, `${site} concurrency`);
