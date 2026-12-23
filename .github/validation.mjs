@@ -18,7 +18,7 @@ export function scalar(value, site) {
 /** @template T @param {unknown} value @param {string} site @param {(value: unknown, site: string) => T} parse */
 function optional(value, site, parse) { return value === undefined ? undefined : parse(value, site); }
 /** @template T @param {unknown} value @param {string} site @param {(value: unknown, site: string) => T} parse */
-function array(value, site, parse) {
+export function array(value, site, parse) {
   if (!Array.isArray(value)) throw new Error(`${site} must be an array`);
   return value.map((entry, index) => parse(entry, `${site}[${index}]`));
 }

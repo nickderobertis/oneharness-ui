@@ -69,12 +69,22 @@ the contract. Parsed workflow/matrix/telemetry boundaries are validated, and
 unsupported or duplicate producer architecture lanes fail explicitly. Helper
 JavaScript receives TypeScript checking through the root pinned compiler.
 
-`github-workflows:budgets` depends on the recording test and uses onebudgetspec
-through its SDK. The two analysis commands read recorded telemetry and report
-measurements through `report`; only onebudgetspec compares the approved thresholds.
+`github-workflows:budgets` depends on the recording test and runs the onebudgetspec
+CLI. The two analysis commands read recorded telemetry and report measurements
+through the SDK's `report`; only onebudgetspec compares the approved thresholds.
 They reject stale/missing telemetry and do not rerun scenarios. The affected merge
 path selects this project and its budgets for workflow/tooling inputs; native
 packaging stays behind the existing desktop packaging edge.
+
+Budget history: `budget-results.yaml` lists every budgets file with the Nx target
+that measures it, the report that target saves with `--save-results`, and the job
+that uploads it as `budget-check-results-<job>`, or why CI does not measure it.
+`check`'s Linux x86_64 leg uploads `budget-reports/` whatever the check concluded.
+The collect-only `budget-results` job then collects them after `check` on every
+pull request. Pushes to `main` run that job alone in `budget-history.yml`, with
+one concurrency group per commit. It runs no budget command, fails on none, and
+is not a required check. `budget-results.mjs` holds the rules that list, the
+workflows and the Nx targets must keep, and `tests/policy.test.mjs` enforces them.
 
 Classifier subprocess fixtures set their own `GITHUB_EVENT_NAME`, so a hosted PR
 run cannot override modeled push/release/manual events. CLI entry detection

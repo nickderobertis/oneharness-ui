@@ -29,7 +29,8 @@
     },
     "budgets": {
       "dependsOn": ["test"],
-      "command": "bunx onebudgetspec check apps/conversation-ui-e2e/budgets.yaml"
+      "command": "bunx onebudgetspec check apps/conversation-ui-e2e/budgets.yaml --save-results budget-reports/conversation-ui-e2e.json",
+      "outputs": ["{workspaceRoot}/budget-reports/conversation-ui-e2e.json"]
     },
     "lint": {
       "command": "bunx biome check --error-on-warnings apps/conversation-ui-e2e"

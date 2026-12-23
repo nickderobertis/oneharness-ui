@@ -133,6 +133,12 @@ budgets:
 # The node-tar GHSAs below need tar >=8.0.0, but tar is reached only through npm's bundled copy that
 # semantic-release (@semantic-release/npm > npm) runs at release time on this repository's own packed tarballs,
 # and no npm release bundles tar 8. Remove these bun audit ignores once npm bundles tar >= 8.
+# GHSA-fc4x-77cm-c82f (promzard <=4.0.0) has no patched release; promzard is reached only through npm's bundled
+# init-package-json, which this repository's release never runs. Drop its bun audit ignore once a fixed promzard ships.
+# GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (domutils <=4.0.2) and GHSA-wp8c-jm64-5g84 (parse5 <8.1.1) are reached
+# only through cheerio, which webdriverio uses in the desktop e2e driver to read this app's own HTML. Every cheerio
+# release pins domutils 3 and parse5 7, and the fixed majors change their node types, so no override is compatible.
+# Drop these three ignores once a cheerio release accepts domutils >= 4.1 and parse5 >= 8.1.1.
 # Dependency policy and audit run once per commit in CI's Linux-only supply-chain job, not in check or check-affected.
 supply-chain:
     @ONEHARNESS_QUIET=1 ./scripts/run-quiet.sh "Rust dependency policy" "Resolve the reported license, advisory, source, or ban finding, then rerun 'just supply-chain'." -- cargo deny check --hide-inclusion-graph
@@ -141,7 +147,7 @@ supply-chain:
     @if [ "${ONEHARNESS_QUIET:-}" != "1" ]; then echo "supply-chain: ok"; fi
 
 audit-javascript:
-    @ONEHARNESS_QUIET=1 ./scripts/run-quiet.sh "JavaScript dependency audit" "Upgrade or replace the vulnerable dependency, then rerun 'just supply-chain'." -- bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf --ignore=GHSA-25mm-r35j-6hgm --ignore=GHSA-3wwj-8j6r-q339 --ignore=GHSA-4pf9-5fpx-xmr6 --ignore=GHSA-6wwr-g865-f46r --ignore=GHSA-72fp-85cc-g945 --ignore=GHSA-7c32-79xj-j3jp --ignore=GHSA-98v3-7xjr-fg83 --ignore=GHSA-ffhw-4r4q-5cwv --ignore=GHSA-gvrf-jx37-rjv5 --ignore=GHSA-hqgx-p3r3-2cfg --ignore=GHSA-jmj2-9c5q-vw73 --ignore=GHSA-mhqm-9wj8-w7r4 --ignore=GHSA-mpg7-vg3p-wc3m --ignore=GHSA-ph3c-p786-j4rp --ignore=GHSA-qv2w-fc3h-pm27 --ignore=GHSA-rgjp-p5j7-w36x --ignore=GHSA-wpwg-r92p-fjjh
+    @ONEHARNESS_QUIET=1 ./scripts/run-quiet.sh "JavaScript dependency audit" "Upgrade or replace the vulnerable dependency, then rerun 'just supply-chain'." -- bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf --ignore=GHSA-25mm-r35j-6hgm --ignore=GHSA-3wwj-8j6r-q339 --ignore=GHSA-4pf9-5fpx-xmr6 --ignore=GHSA-6wwr-g865-f46r --ignore=GHSA-72fp-85cc-g945 --ignore=GHSA-7c32-79xj-j3jp --ignore=GHSA-98v3-7xjr-fg83 --ignore=GHSA-ffhw-4r4q-5cwv --ignore=GHSA-gvrf-jx37-rjv5 --ignore=GHSA-hqgx-p3r3-2cfg --ignore=GHSA-jmj2-9c5q-vw73 --ignore=GHSA-mhqm-9wj8-w7r4 --ignore=GHSA-mpg7-vg3p-wc3m --ignore=GHSA-ph3c-p786-j4rp --ignore=GHSA-qv2w-fc3h-pm27 --ignore=GHSA-rgjp-p5j7-w36x --ignore=GHSA-wpwg-r92p-fjjh --ignore=GHSA-xm6h-2993-3ch9 --ignore=GHSA-9hmx-4f52-v64x --ignore=GHSA-5qxq-cgm8-6j7r --ignore=GHSA-343g-5v7x-x325 --ignore=GHSA-9239-v992-p74f --ignore=GHSA-fc4x-77cm-c82f --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr --ignore=GHSA-wp8c-jm64-5g84
 
 upgrade:
     @ONEHARNESS_QUIET=1 ./scripts/run-quiet.sh "JavaScript dependency upgrade" "Resolve the package conflict, then rerun 'just upgrade'." -- bun update

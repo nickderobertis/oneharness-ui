@@ -189,6 +189,41 @@ jobs:
           if-no-files-found: ignore
           name: conversation-ui-e2e-${{ github.job }}-${{ matrix.os }}
           path: apps/conversation-ui-e2e/test-results/playwright
+      # Budget history takes each budget from Linux x86_64 alone; Windows still enforces its own limits.
+      # Uploaded after a failed check too, so an over-limit figure is still collected.
+      - name: Upload saved budget reports
+        if: always() && matrix.os == 'ubuntu-24.04'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          if-no-files-found: ignore
+          name: budget-check-results-check
+          path: budget-reports/
+
+  # Collects the reports `check` saved, whatever it concluded. It runs no budget command and fails on
+  # none, so it is not a required check. Pushes to main collect in budget-history.yml.
+  budget-results:
+    name: budget-results
+    needs: check
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    # One comment writer per pull request: the host has no atomic comment create.
+    concurrency:
+      group: budget-results-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      # Full history: onevcs proves each saved base commit's ancestry from the checkout.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - uses: nickderobertis/onebudgetspec-github-action@v0.5.0
+        with:
+          token: ${{ github.token }}
+          collect-only: true
+          saved-results-artifacts: budget-check-results-*
 
   full-check:
     name: full-check (${{ matrix.os }})

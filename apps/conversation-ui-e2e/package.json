@@ -7,7 +7,7 @@
     "test:e2e": "playwright test"
   },
   "devDependencies": {
-    "@onebudgetspec/sdk": "0.1.4",
+    "@onebudgetspec/sdk": "0.3.4",
     "@oneharness-ui/bridge": "workspace:*",
     "@oneharness-ui/ipc-contract": "workspace:*",
     "@oneharness/ui": "workspace:*",

@@ -170,3 +170,51 @@ test('unsupported graph resolution fails loudly, including reusable calls and ru
   assert.deepEqual(matrixRows({ os: ['ubuntu-24.04', 'macos-15'], arch: ['arm64', 'x64'], exclude: [{ os: 'macos-15', arch: 'x64' }] }), [{ os: 'ubuntu-24.04', arch: 'arm64' }, { os: 'ubuntu-24.04', arch: 'x64' }, { os: 'macos-15', arch: 'arm64' }]);
   assert.equal(truthy(evaluate("always() && needs.mac.result == 'failure'", { needs: { mac: { result: 'failure' } } })), true);
 });
+
+import { auditBudgetResults, readSources } from '../budget-results.mjs';
+
+test('every budgets file is listed, and each measured report is saved, cached, uploaded after a failure and collected', () => {
+  assert.deepEqual(auditBudgetResults(readSources()), []);
+});
+
+test('a budgets file added to the tree is found, and a fixture budgets file is not', () => {
+  const copy = mkdtempSync(resolve(scratch, 'budget-results-'));
+  try {
+    const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', ':(glob)**/budgets.yaml', ':(glob)**/project.json', 'nx.json', 'justfile', '.github/workflows', '.github/budget-results.yaml', 'scripts/workflow-contract.test.ts'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+    for (const file of files) { mkdirSync(resolve(copy, file, '..'), { recursive: true }); writeFileSync(resolve(copy, file), readFileSync(resolve(root, file))); }
+    for (const directory of ['apps/new', 'apps/new/fixtures']) { mkdirSync(resolve(copy, directory), { recursive: true }); writeFileSync(resolve(copy, directory, 'budgets.yaml'), 'schema_version: 1\nbudgets:\n  - id: planted\n'); }
+    execFileSync('git', ['init', '-q'], { cwd: copy });
+    assert.deepEqual(auditBudgetResults(readSources(copy)), ['apps/new/budgets.yaml is not in .github/budget-results.yaml; list its target, report and job, or why CI does not measure it']);
+  } finally { rmSync(copy, { recursive: true, force: true }); }
+});
+
+test('each planted wiring fault fails the budget results check with its remedy', () => {
+  const real = readSources();
+  /** @type {[string, (sources: ReturnType<typeof readSources>) => void, RegExp][]} */
+  const planted = [
+    ['budget missing from the list', s => { s.list['.github/budgets.yaml']?.budgets.pop(); }, /\.github\/budgets\.yaml budget oneharness-ui-macos-runs-per-change is not in/],
+    ['budget the file no longer holds', s => { s.budgetsFiles['pool-maintenance/budgets.yaml'] = []; }, /lists oneharness-ui-pool-maintenance-seconds under pool-maintenance\/budgets\.yaml, which does not hold it/],
+    ['command no longer saves', s => { const target = s.projects['conversation-ui-e2e']?.targets.budgets; if (target) target.command = 'bunx onebudgetspec check apps/conversation-ui-e2e/budgets.yaml'; }, /conversation-ui-e2e:budgets no longer saves its report/],
+    ['cached target without the report in outputs', s => { const target = s.projects['conversation-ui-e2e']?.targets.budgets; if (target) target.outputs = ['{projectRoot}/telemetry']; }, /conversation-ui-e2e:budgets is cached but its outputs do not name budget-reports\/conversation-ui-e2e\.json/],
+    ['target cached by default without outputs', s => { const target = s.projects['github-workflows']?.targets.budgets; if (target) delete target.cache; }, /github-workflows:budgets is cached but its outputs do not name/],
+    ['upload missing', s => { const job = s.workflows['check.yml']?.jobs.check; if (job) job.steps = job.steps?.filter(step => step.with?.name !== 'budget-check-results-check'); }, /check\.yml:check does not upload budget-reports\/github-workflows\.json as budget-check-results-check/],
+    ['upload skipped after a failure', s => { const step = s.workflows['check.yml']?.jobs.check?.steps?.find(step => step.with?.name === 'budget-check-results-check'); if (step) step.if = "matrix.os == 'ubuntu-24.04'"; }, /must upload budget-check-results-check from its one Linux x86_64 leg also after a failed check/],
+    ['upload from every leg', s => { const step = s.workflows['check.yml']?.jobs.check?.steps?.find(step => step.with?.name === 'budget-check-results-check'); if (step) step.if = 'always()'; }, /from its one Linux x86_64 leg after a passing check/],
+    ['collector waits for a passing check', s => { const job = s.workflows['check.yml']?.jobs['budget-results']; if (job) job.if = "github.event_name == 'pull_request'"; }, /must collect on every pull request, also when check ended failure/],
+    ['collector runs a budget', s => { const job = s.workflows['check.yml']?.jobs['budget-results']; if (job) job.steps = [...job.steps ?? [], { run: 'bunx onebudgetspec check' }]; }, /check\.yml:budget-results must run no command of its own/],
+    ['collector enforces', s => { const step = s.workflows['budget-history.yml']?.jobs['budget-results']?.steps?.at(-1); if (step?.with) step.with['collect-only'] = false; }, /budget-history\.yml:budget-results must set collect-only: true/],
+    ['collector grants more', s => { const job = s.workflows['check.yml']?.jobs['budget-results']; if (job) job.permissions = { contents: 'write', actions: 'read', 'pull-requests': 'write' }; }, /must hold exactly contents: read, actions: read and pull-requests: write/],
+    ['collector misses an upload', s => { const step = s.workflows['check.yml']?.jobs['budget-results']?.steps?.at(-1); if (step?.with) step.with['saved-results-artifacts'] = 'budget-check-results-build'; }, /check\.yml:budget-results does not read budget-check-results-check/],
+    ['push collector misses an upload', s => { const step = s.workflows['budget-history.yml']?.jobs['budget-results']?.steps?.at(-1); if (step?.with) step.with['saved-results-artifacts'] = 'budget-check-results-build'; }, /budget-history\.yml:budget-results does not read budget-check-results-check/],
+    ['pushes share one workflow group', s => { const workflow = s.workflows['budget-history.yml']; if (workflow) Object.assign(workflow, { concurrency: { group: 'budget-history-${{ github.ref }}', 'cancel-in-progress': false } }); }, /budget-history\.yml workflow must give each push to main its own concurrency group/],
+    ['pushes share one job group', s => { const job = s.workflows['budget-history.yml']?.jobs['budget-results']; if (job) job.concurrency = { group: 'budget-results', 'cancel-in-progress': false }; }, /budget-history\.yml:budget-results must give each push to main its own concurrency group/],
+    ['push collector waits for other jobs', s => { const job = s.workflows['budget-history.yml']?.jobs['budget-results']; if (job) job.needs = 'full-check'; }, /budget-history\.yml must hold budget-results alone/],
+    ['collector required', s => { s.requiredContexts.push('budget-results'); }, /budget-results must not be a required check/],
+    ['a job waits for the collector', s => { const job = s.workflows['check.yml']?.jobs.version; if (job) job.needs = ['full-check', 'budget-results']; }, /check\.yml:version waits for budget-results/],
+  ];
+  for (const [label, plant, expected] of planted) {
+    const sources = structuredClone(real); plant(sources);
+    const problems = auditBudgetResults(sources);
+    assert.ok(problems.some(problem => expected.test(problem)), `${label}: ${JSON.stringify(problems)}`);
+  }
+});
