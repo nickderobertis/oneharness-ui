@@ -19,7 +19,27 @@ temporary_root="${TMPDIR:-/tmp}"
 readonly temporary_root
 installer="$(mktemp "$temporary_root/screencomp-install.XXXXXX")"
 readonly installer
-trap 'rm -f "$installer"' EXIT
+shim_dir="$(mktemp -d "$temporary_root/screencomp-unzip.XXXXXX")"
+readonly shim_dir
+trap 'rm -rf "$installer" "$shim_dir"' EXIT
+
+# The installer extracts Windows releases with `unzip -q ARCHIVE -d DEST`, which current Windows runner
+# images no longer ship. Windows' own tar.exe (bsdtar) reads zip archives, so stand it in for that call.
+windows_root="${SYSTEMROOT:-${WINDIR:-}}"
+if [ -n "$windows_root" ] && command -v cygpath >/dev/null 2>&1; then windows_root="$(cygpath -u "$windows_root")"; fi
+windows_tar="$windows_root/System32/tar.exe"
+if ! command -v unzip >/dev/null 2>&1 && [ -n "$windows_root" ] && [ -x "$windows_tar" ]; then
+  cat >"$shim_dir/unzip" <<SHIM
+#!/usr/bin/env bash
+set -euo pipefail
+[ "\$#" -eq 4 ] && [ "\$1" = -q ] && [ "\$3" = -d ] \\
+  || { echo "screencomp setup: the unzip stand-in supports only 'unzip -q ARCHIVE -d DEST'" >&2; exit 2; }
+mkdir -p "\$4"
+"$windows_tar" -xf "\$2" -C "\$4"
+SHIM
+  chmod +x "$shim_dir/unzip"
+  PATH="$shim_dir:$PATH"
+fi
 
 curl -fsSL "https://raw.githubusercontent.com/nickderobertis/screencomp/${SCREENCOMP_VERSION}/scripts/install.sh" \
   -o "$installer" \
