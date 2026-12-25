@@ -7,7 +7,7 @@ import { evaluate, interpolate, matrixRows, root, truthy, workflows } from './wo
 
 /** The collector's grants, exactly: read the run's artifacts and post its one comment. */
 const collectorPermissions = { contents: 'read', actions: 'read', 'pull-requests': 'write' };
-const collectorAction = /^nickderobertis\/onebudgetspec-github-action@v\d+\.\d+\.\d+$/;
+const collectorAction = /^nickderobertis\/onebudgetspec-github-action@v(?:1|\d+\.\d+\.\d+)$/;
 const uploadAction = /^actions\/upload-artifact@/;
 /** Directories the action never reads production budgets from. */
 const fixtureDirectory = /(^|\/)(fixture|fixtures|__fixtures__|testdata|conformance)\//;

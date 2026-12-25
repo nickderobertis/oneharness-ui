@@ -218,3 +218,21 @@ test('each planted wiring fault fails the budget results check with its remedy',
     assert.ok(problems.some(problem => expected.test(problem)), `${label}: ${JSON.stringify(problems)}`);
   }
 });
+
+test('the collectors may use the action by its moving major tag, and by no branch, commit or partial version', () => {
+  const real = readSources();
+  /** @param {string} file @param {string} reference */
+  const audit = (file, reference) => {
+    const sources = structuredClone(real);
+    const step = sources.workflows[file]?.jobs['budget-results']?.steps?.find(step => step.uses?.startsWith('nickderobertis/onebudgetspec-github-action@'));
+    assert.ok(step, `${file} must use the action`);
+    step.uses = `nickderobertis/onebudgetspec-github-action@${reference}`;
+    return auditBudgetResults(sources);
+  };
+  for (const file of ['check.yml', 'budget-history.yml']) {
+    assert.deepEqual(audit(file, 'v1'), []);
+    for (const reference of ['main', 'v1-next', 'release/v1', 'v1.0', 'd4cd21fe72ff236b176208ecc74348aaf977a003']) {
+      assert.deepEqual(audit(file, reference), [`${file}:budget-results must use a released nickderobertis/onebudgetspec-github-action`], reference);
+    }
+  }
+});
