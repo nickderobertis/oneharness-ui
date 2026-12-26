@@ -53,45 +53,47 @@ export interface HistoryRecordLike {
 
 // Every field oneharness defines on a record, shown or not, so that `unknown` holds only what
 // a newer oneharness added. The bridge typechecks this list against the pinned SDK.
-const KNOWN_RECORD_FIELDS = [
-  "duration_ms",
-  "error",
-  "events",
-  "exit_code",
-  "failure_kind",
-  "finished_at",
-  "harness",
-  "harness_id",
-  "history_id",
-  "labels",
-  "model",
-  "model_ms",
-  "name",
-  "observed_model",
-  "observed_tool_ms",
-  "permission_mode",
-  "project",
-  "prompt",
-  "schema_version",
-  "session",
-  "session_id",
-  "started_at",
-  "status",
-  "text",
-  "text_source",
-  "time_to_first_token_ms",
-  "timestamp",
-  "tool_ms",
-  "usage",
-  "variant",
-  "work",
-] as const;
-export type KnownHistoryRecordField = (typeof KNOWN_RECORD_FIELDS)[number];
+const KNOWN_RECORD_FIELDS = {
+  duration_ms: true,
+  error: true,
+  events: true,
+  exit_code: true,
+  failure_kind: true,
+  finished_at: true,
+  harness: true,
+  harness_id: true,
+  history_id: true,
+  labels: true,
+  model: true,
+  model_ms: true,
+  name: true,
+  observed_model: true,
+  observed_tool_ms: true,
+  permission_mode: true,
+  project: true,
+  prompt: true,
+  schema_version: true,
+  session: true,
+  session_id: true,
+  started_at: true,
+  status: true,
+  text: true,
+  text_source: true,
+  time_to_first_token_ms: true,
+  timestamp: true,
+  tool_ms: true,
+  usage: true,
+  variant: true,
+  work: true,
+};
+export type KnownHistoryRecordField = keyof typeof KNOWN_RECORD_FIELDS;
 
-// Older records may carry the turn's reasoning under either alias, outside the current schema.
-const REASONING_FIELDS = ["reasoning", "thinking"] as const;
-
-const knownRecordFields = new Set<string>([...KNOWN_RECORD_FIELDS, ...REASONING_FIELDS]);
+const knownRecordFields = new Set([
+  ...Object.keys(KNOWN_RECORD_FIELDS),
+  // Older records may carry the turn's reasoning under either alias, outside the current schema.
+  "reasoning",
+  "thinking",
+]);
 
 function stateFor(status: string): string {
   if (status === "ok") return "completed";
@@ -158,8 +160,7 @@ function splitEvents(events: readonly HistoryEventLike[]): {
 }
 
 function reasoningFrom(record: HistoryRecordLike): string | null {
-  for (const field of REASONING_FIELDS) {
-    const value = record[field];
+  for (const value of [record.reasoning, record.thinking]) {
     if (typeof value === "string" && value.trim()) return value;
     if (value !== undefined && value !== null) return JSON.stringify(value, null, 2);
   }
