@@ -1,3 +1,7 @@
+export {
+  conversationFromHistory,
+  type HistoryRecordLike,
+} from "@oneharness-ui/conversation-history";
 export * from "../../../apps/conversation-ui/src/components/timeline";
 export * from "../../../apps/conversation-ui/src/components/ui/accordion";
 export * from "../../../apps/conversation-ui/src/components/ui/alert";

@@ -15,18 +15,22 @@ import {
   RunReportSchema,
 } from "@oneharness/sdk";
 import {
-  agentEventKindSchema,
+  agentEventFromHistory,
+  conversationFromHistory,
+  type KnownHistoryRecordField,
+  toolEventFromHistory,
+  turnFromHistory,
+} from "@oneharness-ui/conversation-history";
+import {
   type BridgeRequest,
   type BridgeResponse,
   type BridgeStreamFrame,
   bridgeRequestSchema,
   bridgeResponseSchema,
   bridgeStreamFrameSchema,
-  type ConversationAgentEvent,
   type ConversationCursor,
   type ConversationPage,
   type ConversationSummary,
-  type ConversationToolEvent,
   type ConversationTurn,
 } from "@oneharness-ui/ipc-contract";
 import { z } from "zod";
@@ -75,42 +79,16 @@ const CLI_ENVIRONMENT_KEYS = [
   "XDG_DATA_HOME",
   "XDG_STATE_HOME",
 ] as const;
-// The generated record schema is JSON Schema, whose composition keywords
-// (allOf/anyOf/oneOf) and object property maps are the standard's, not the
-// SDK's; the SDK composes its object variants with unions and intersections
-// and nests them differently per release. The walk reads only those
-// keywords, validated at this boundary, never a property's own schema, so
-// nested keys such as usage counters stay out of the set.
-type SchemaComposition = {
-  allOf?: SchemaComposition[] | undefined;
-  anyOf?: SchemaComposition[] | undefined;
-  oneOf?: SchemaComposition[] | undefined;
-  properties?: Record<string, unknown> | undefined;
-};
-const schemaCompositionSchema: z.ZodType<SchemaComposition> = z.lazy(() =>
-  z.looseObject({
-    allOf: z.array(schemaCompositionSchema).optional(),
-    anyOf: z.array(schemaCompositionSchema).optional(),
-    oneOf: z.array(schemaCompositionSchema).optional(),
-    properties: z.record(z.string(), z.unknown()).optional(),
-  }),
-);
-
-function recordPropertyKeys(schema: SchemaComposition): string[] {
-  return [
-    ...Object.keys(schema.properties ?? {}),
-    ...[...(schema.allOf ?? []), ...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].flatMap(
-      recordPropertyKeys,
-    ),
-  ];
-}
-
-const knownRecordKeys = new Set([
-  ...recordPropertyKeys(schemaCompositionSchema.parse(HistoryRecordSchema.toJSONSchema())),
-  // Legacy SDK records may carry either alias outside the current schema.
-  "reasoning",
-  "thinking",
-]);
+// Every field name a record type declares, without its open index signature.
+type DeclaredField<RecordType> = RecordType extends unknown
+  ? keyof {
+      [Field in keyof RecordType as string extends Field ? never : Field]: unknown;
+    }
+  : never;
+type SameFields<Left, Right> = [Left, Right] extends [Right, Left] ? true : never;
+// The mapping cannot import the SDK, so this fails the typecheck when an SDK upgrade adds or
+// drops a record field: until the mapping's list follows, that field would show as unknown.
+true satisfies SameFields<DeclaredField<HistoryRecord>, KnownHistoryRecordField>;
 
 type Executable = { command: string; prefix: string[] };
 
@@ -180,167 +158,20 @@ async function invokeDiscovery(environment: BridgeEnvironment): Promise<HistoryS
   });
 }
 
-function stateFor(status: string): string {
-  if (status === "ok") return "completed";
-  if (status === "nonzero" || status === "spawn-error") return "failed";
-  if (status === "timeout" || status === "skipped" || status === "planned") return "stopped";
-  return status;
-}
-
-function optionalNumber(value: number | null | undefined): number | null | undefined {
-  return value;
-}
-
-type HistoryActionEvent = NonNullable<HistoryRecord["events"]>[number];
-
-// History events keep an open shape, so each reported timing value is checked before it crosses
-// the contract: an unreported measurement stays absent and a null one stays null.
-function reportedNumber(value: unknown): number | null | undefined {
-  if (value === null) return null;
-  return typeof value === "number" ? value : undefined;
-}
-
-function reportedText(value: unknown): string | null | undefined {
-  if (value === null) return null;
-  return typeof value === "string" ? value : undefined;
-}
-
-function toHistoryActionToolEvent(event: HistoryActionEvent): ConversationToolEvent {
-  const durationMs = reportedNumber(event.duration_ms);
-  const finishedAt = reportedText(event.finished_at);
-  const startedAt = reportedText(event.started_at);
-  const status = reportedText(event.status);
-  const timingSource = reportedText(event.timing_source);
-  const toolCallId = reportedText(event.tool_call_id);
-  return {
-    ...(durationMs !== undefined ? { durationMs } : {}),
-    ...(finishedAt !== undefined ? { finishedAt } : {}),
-    index: event.index,
-    ...(event.input !== undefined ? { input: event.input } : {}),
-    kind: event.kind,
-    ...(event.name !== undefined ? { name: event.name } : {}),
-    ...(event.output !== undefined ? { output: event.output } : {}),
-    ...(startedAt !== undefined ? { startedAt } : {}),
-    ...(status !== undefined ? { status } : {}),
-    ...(timingSource !== undefined ? { timingSource } : {}),
-    ...(toolCallId !== undefined ? { toolCallId } : {}),
-  };
-}
-
-// oneharness records the agent's own text and reasoning as `message` and
-// `reasoning` events beside its tool activity. They are narration, never tool
-// calls, so they leave the tool list; every other kind, including one a later
-// oneharness adds, is still presented as a tool event.
-function toAgentEvent(event: HistoryActionEvent): ConversationAgentEvent | undefined {
-  const kind = agentEventKindSchema.safeParse(event.kind);
-  if (!kind.success) return undefined;
-  return { index: event.index, kind: kind.data, text: reportedText(event.output) ?? "" };
-}
-
-function splitEvents(events: readonly HistoryActionEvent[]): {
-  agentEvents: ConversationAgentEvent[];
-  tools: ConversationToolEvent[];
-} {
-  const agentEvents: ConversationAgentEvent[] = [];
-  const tools: ConversationToolEvent[] = [];
-  for (const event of events) {
-    const agentEvent = toAgentEvent(event);
-    if (agentEvent) agentEvents.push(agentEvent);
-    else tools.push(toHistoryActionToolEvent(event));
-  }
-  return { agentEvents, tools };
-}
-
-function reasoningFrom(record: HistoryRecord): string | null {
-  const source = record as HistoryRecord & Record<string, unknown>;
-  for (const key of ["reasoning", "thinking"] as const) {
-    const value = source[key];
-    if (typeof value === "string" && value.trim()) return value;
-    if (value !== undefined && value !== null) return JSON.stringify(value, null, 2);
-  }
-  return null;
-}
-
-function toTurn(record: HistoryRecord, index: number): ConversationTurn {
-  const unknown = Object.fromEntries(
-    Object.entries(record).filter(([key]) => !knownRecordKeys.has(key)),
-  );
-  const { agentEvents, tools } = splitEvents(record.events ?? []);
-  return {
-    ...(agentEvents.length > 0 ? { agentEvents } : {}),
-    assistant: record.text ?? null,
-    ...(record.duration_ms !== undefined ? { durationMs: record.duration_ms } : {}),
-    failureKind: record.failure_kind ?? null,
-    ...(record.finished_at !== undefined ? { finishedAt: record.finished_at } : {}),
-    harness: record.harness,
-    id: `${record.session}-${index}`,
-    model: record.model ?? null,
-    ...(record.model_ms !== undefined ? { modelMs: record.model_ms } : {}),
-    reasoning: reasoningFrom(record),
-    status: stateFor(record.status),
-    ...(record.started_at !== undefined ? { startedAt: record.started_at } : {}),
-    timestamp: record.timestamp,
-    ...(record.time_to_first_token_ms !== undefined
-      ? { timeToFirstTokenMs: record.time_to_first_token_ms }
-      : {}),
-    ...(record.tool_ms !== undefined ? { toolMs: record.tool_ms } : {}),
-    tools,
-    unknown,
-    usage: {
-      ...(record.usage.cache_read_tokens !== undefined
-        ? { cacheReadTokens: optionalNumber(record.usage.cache_read_tokens) }
-        : {}),
-      ...(record.usage.cache_write_tokens !== undefined
-        ? { cacheWriteTokens: optionalNumber(record.usage.cache_write_tokens) }
-        : {}),
-      ...(record.usage.cost_usd !== undefined
-        ? { costUsd: optionalNumber(record.usage.cost_usd) }
-        : {}),
-      ...(record.usage.input_tokens !== undefined
-        ? { inputTokens: optionalNumber(record.usage.input_tokens) }
-        : {}),
-      ...(record.usage.output_tokens !== undefined
-        ? { outputTokens: optionalNumber(record.usage.output_tokens) }
-        : {}),
-    },
-    user: record.prompt,
-  };
-}
-
 function toConversationPage(records: HistoryRecord[], requestedOffset = 0): ConversationPage {
-  const first = records[0];
-  const last = records.at(-1);
-  if (!first || !last) throw new Error("history session contains no valid SDK records");
+  if (records.length === 0) throw new Error("history session contains no valid SDK records");
   if (requestedOffset >= records.length && requestedOffset !== 0) {
     throw new Error("conversation turn offset is outside the history session");
   }
-  const harnesses = [...new Set(records.map(({ harness }) => harness))];
-  const state = stateFor(last.status);
-  const canContinue =
-    Boolean(last.session_id) && !["planned", "skipped", "spawn-error"].includes(last.status);
+  const mapped = conversationFromHistory(records);
   const conversation: ConversationPage = {
-    canContinue,
-    harnesses,
-    ...(first.labels && Object.keys(first.labels).length > 0
-      ? { historyLabels: first.labels }
-      : {}),
-    id: first.session,
-    name: first.name,
-    project: first.project,
-    startedAt: first.timestamp,
-    state,
+    ...mapped,
     turns: [],
     nextTurnOffset: null,
     totalTurnCount: records.length,
   };
-  for (
-    let index = requestedOffset;
-    index < records.length && index < requestedOffset + CONVERSATION_TURN_PAGE_SIZE;
-    index += 1
-  ) {
-    const record = records[index];
-    if (!record) break;
-    const turn = toTurn(record, index);
+  const pageEnd = requestedOffset + CONVERSATION_TURN_PAGE_SIZE;
+  for (const turn of mapped.turns.slice(requestedOffset, pageEnd)) {
     const candidate = { ...conversation, turns: [...conversation.turns, turn] };
     const exceedsPageBudget =
       Buffer.byteLength(JSON.stringify(candidate)) > MAX_CONVERSATION_PAGE_BYTES;
@@ -692,7 +523,7 @@ export class BridgeService {
           yield bridgeStreamFrameSchema.parse({
             cursor: record.history_id,
             kind: "turn",
-            turn: toTurn(
+            turn: turnFromHistory(
               HistoryRecordSchema.parse({
                 ...record,
                 events: [...(record.events ?? []), ...joined],
@@ -721,11 +552,11 @@ export class BridgeService {
     const index = turnIndexes.get(line.run_id);
     if (index === undefined) return undefined;
     const turnId = `${sessionId}-${index}`;
-    const agentEvent = toAgentEvent(line.event);
+    const agentEvent = agentEventFromHistory(line.event);
     return bridgeStreamFrameSchema.parse(
       agentEvent
         ? { event: agentEvent, kind: "agent-event", turnId }
-        : { kind: "tool-event", tool: toHistoryActionToolEvent(line.event), turnId },
+        : { kind: "tool-event", tool: toolEventFromHistory(line.event), turnId },
     );
   }
 

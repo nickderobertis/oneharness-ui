@@ -3,7 +3,9 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "paths": {
-      "@/*": ["../../apps/conversation-ui/src/*"]
+      "@/*": ["../../apps/conversation-ui/src/*"],
+      // llmlint: ignore[projects_stay_in_one_js_workspace] package.json declares this sibling as `workspace:*` and every import names it; found only through node_modules, TypeScript takes it for an external library and emits no declarations for the published package.
+      "@oneharness-ui/conversation-history": ["../conversation-history/src/index.ts"]
     },
     "types": ["react", "react-dom"]
   },

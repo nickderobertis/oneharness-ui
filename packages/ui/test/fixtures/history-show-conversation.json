@@ -1,0 +1,131 @@
+{
+  "canContinue": false,
+  "harnesses": ["claude-code"],
+  "id": "cart-total-example",
+  "historyLabels": {
+    "role": "example"
+  },
+  "name": "cart-total",
+  "project": "/workspace/demo-shop",
+  "startedAt": "2026-12-26T05:02:52Z",
+  "state": "failed",
+  "turns": [
+    {
+      "agentEvents": [
+        {
+          "index": 0,
+          "kind": "reasoning",
+          "text": "The total is probably summed before the discount."
+        },
+        {
+          "index": 1,
+          "kind": "message",
+          "text": "I'll read the cart total first."
+        }
+      ],
+      "assistant": "`total` counts the items instead of **summing** their prices.",
+      "durationMs": 1,
+      "failureKind": null,
+      "finishedAt": null,
+      "harness": "claude-code",
+      "id": "cart-total-example-0",
+      "model": null,
+      "reasoning": null,
+      "status": "completed",
+      "timestamp": "2026-12-26T05:02:52Z",
+      "tools": [
+        {
+          "durationMs": 0,
+          "finishedAt": "2026-12-26T05:02:52.813Z",
+          "index": 2,
+          "input": {
+            "command": "cat src/cart.ts",
+            "description": "Read the cart module"
+          },
+          "kind": "tool_call",
+          "name": "Bash",
+          "output": null,
+          "startedAt": "2026-12-26T05:02:52.813Z",
+          "status": "completed",
+          "timingSource": "stdout_observed",
+          "toolCallId": "call-1"
+        },
+        {
+          "durationMs": null,
+          "finishedAt": null,
+          "index": 3,
+          "input": null,
+          "kind": "tool_result",
+          "name": null,
+          "output": "export const total = (items) => items.length;",
+          "startedAt": null,
+          "status": null,
+          "toolCallId": "call-1"
+        }
+      ],
+      "unknown": {},
+      "usage": {
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 30,
+        "costUsd": 0.0125,
+        "inputTokens": 120,
+        "outputTokens": 45
+      },
+      "user": "Why does the cart total come out wrong?"
+    },
+    {
+      "assistant": "Summed the prices.",
+      "durationMs": 1,
+      "failureKind": null,
+      "finishedAt": null,
+      "harness": "claude-code",
+      "id": "cart-total-example-1",
+      "model": null,
+      "reasoning": "The reduce call needs a starting value.",
+      "status": "completed",
+      "timestamp": "2026-12-26T05:02:52Z",
+      "tools": [],
+      "unknown": {
+        "provider_trace": {
+          "segments": [
+            {
+              "ms": 12,
+              "phase": "model"
+            }
+          ],
+          "upstream_id": "trace-example"
+        }
+      },
+      "usage": {
+        "cacheReadTokens": null,
+        "cacheWriteTokens": null,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "user": "Fix it"
+    },
+    {
+      "assistant": null,
+      "durationMs": 1,
+      "failureKind": "rate_limit",
+      "finishedAt": null,
+      "harness": "claude-code",
+      "id": "cart-total-example-2",
+      "model": null,
+      "reasoning": null,
+      "status": "failed",
+      "timestamp": "2026-12-26T05:02:52Z",
+      "tools": [],
+      "unknown": {},
+      "usage": {
+        "cacheReadTokens": null,
+        "cacheWriteTokens": null,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "user": "Run the tests"
+    }
+  ]
+}

@@ -4,7 +4,7 @@
   "projectType": "library",
   "sourceRoot": "packages/ui/src",
   "tags": ["scope:ui", "type:library"],
-  "implicitDependencies": [],
+  "implicitDependencies": ["conversation-history"],
   "targets": {
     "build": {
       "command": "bun run --cwd packages/ui build",

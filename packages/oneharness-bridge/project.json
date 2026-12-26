@@ -4,7 +4,7 @@
   "projectType": "application",
   "sourceRoot": "packages/oneharness-bridge/src",
   "tags": ["scope:local", "type:sidecar"],
-  "implicitDependencies": ["ipc-contract"],
+  "implicitDependencies": ["conversation-history", "ipc-contract"],
   "targets": {
     "build": {
       "command": "bun build packages/oneharness-bridge/src/cli.ts --target=bun --outdir=packages/oneharness-bridge/dist",
