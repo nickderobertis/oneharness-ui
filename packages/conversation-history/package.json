@@ -1,0 +1,17 @@
+{
+  "name": "@oneharness-ui/conversation-history",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check src package.json tsconfig.json project.json",
+    "format:check": "biome format src package.json tsconfig.json project.json"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

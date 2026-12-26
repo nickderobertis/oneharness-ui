@@ -1,0 +1,23 @@
+{
+  "name": "conversation-history",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "packages/conversation-history/src",
+  "tags": ["scope:shared", "type:library"],
+  "implicitDependencies": [],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "bunx biome check --error-on-warnings packages/conversation-history",
+          "node scripts/check-boundaries.mjs"
+        ],
+        "parallel": false
+      }
+    },
+    "format": { "command": "bunx biome format --write packages/conversation-history" },
+    "typecheck": { "command": "bunx tsc -p packages/conversation-history/tsconfig.json" },
+    "format-check": { "command": "bunx biome format packages/conversation-history" }
+  }
+}

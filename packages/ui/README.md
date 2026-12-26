@@ -7,6 +7,23 @@ import { ConversationView } from "@oneharness/ui";
 import "@oneharness/ui/styles.css";
 ```
 
+`conversationFromHistory` makes the `Conversation` these components show from one session's
+oneharness history records, in file order, as `oneharness history show --format json` prints them:
+
+```tsx
+import { ConversationTimeline, conversationFromHistory, TurnCard } from "@oneharness/ui";
+
+const conversation = conversationFromHistory(records);
+<ConversationTimeline onSelectTurn={() => undefined} turns={conversation.turns} />;
+conversation.turns.map((turn) => <TurnCard key={turn.id} turn={turn} />);
+```
+
+It runs in a browser and needs neither Node nor `@oneharness/sdk`, though a record typed by that
+SDK is accepted as is. `HistoryRecordLike` names the fields it reads and allows any other: one it
+does not know is kept in the turn's `unknown`. It does not validate, so check records from an
+untrusted source first. An empty list throws, and so do the `"type": "incomplete"` entries printed
+for a run still in flight: leave those out until the run closes.
+
 The stylesheet uses Tailwind CSS v4 and includes the theme tokens, transcript markdown,
 formatted JSON, and syntax-highlight styles used by the components. Add the Inter and
 JetBrains Mono variable fonts in the consumer when matching the desktop app typography.

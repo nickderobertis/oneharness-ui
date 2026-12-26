@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import {
   ConversationTimeline,
   ReplyForm,
@@ -12,14 +13,17 @@ import {
 } from "@oneharness/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import shownByTheApp from "./fixtures/history-show-conversation.json";
 import { runPhase } from "./phase-runner.ts";
 
 /** Per-phase bounds, so host load on one step cannot be reported as an opaque whole-test timeout. */
 const PACK_TIMEOUT_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 120_000;
 const VERIFY_TIMEOUT_MS = 60_000;
+const BUNDLE_TIMEOUT_MS = 60_000;
 /** Outer backstop over every phase bound; a phase that overruns reports first, naming itself. */
-const PACKAGE_TEST_TIMEOUT_MS = PACK_TIMEOUT_MS + INSTALL_TIMEOUT_MS + VERIFY_TIMEOUT_MS + 30_000;
+const PACKAGE_TEST_TIMEOUT_MS =
+  PACK_TIMEOUT_MS + INSTALL_TIMEOUT_MS + VERIFY_TIMEOUT_MS + BUNDLE_TIMEOUT_MS + 30_000;
 
 describe("@oneharness/ui public package", () => {
   test("renders and drives public components through the built package entry", async () => {
@@ -264,6 +268,38 @@ for (const text of [
           name: "consumer verification",
           timeoutMs: VERIFY_TIMEOUT_MS,
         });
+
+        await copyFile(
+          resolve(import.meta.dir, "fixtures/history-show-session.json"),
+          resolve(consumerRoot, "records.json"),
+        );
+        await writeFile(
+          resolve(consumerRoot, "browser.ts"),
+          `import { conversationFromHistory } from "@oneharness/ui";
+import records from "./records.json";
+
+globalThis.shown = JSON.stringify(conversationFromHistory(records));
+`,
+        );
+        await runPhase({
+          command: [
+            "bun",
+            "build",
+            "browser.ts",
+            "--target=browser",
+            "--format=iife",
+            "--outfile=browser.js",
+          ],
+          cwd: consumerRoot,
+          name: "browser bundle",
+          timeoutMs: BUNDLE_TIMEOUT_MS,
+        });
+        // A bare realm has no `process`, `Buffer` or `require`, so a Node dependency fails here.
+        const shown: unknown = runInNewContext(
+          `${await readFile(resolve(consumerRoot, "browser.js"), "utf8")}\nglobalThis.shown;`,
+        );
+        if (typeof shown !== "string") throw new Error("the browser bundle mapped no conversation");
+        expect(JSON.parse(shown)).toEqual(shownByTheApp);
       } finally {
         await rm(temporaryRoot, { force: true, recursive: true });
       }

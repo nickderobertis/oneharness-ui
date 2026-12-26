@@ -3,7 +3,8 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "paths": {
-      "@/*": ["../../apps/conversation-ui/src/*"]
+      "@/*": ["../../apps/conversation-ui/src/*"],
+      "@oneharness-ui/conversation-history": ["../conversation-history/src/index.ts"]
     },
     "types": ["react", "react-dom"]
   },

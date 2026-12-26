@@ -4,7 +4,7 @@
   "projectType": "application",
   "sourceRoot": "apps/conversation-ui/src",
   "tags": ["scope:ui", "type:app"],
-  "implicitDependencies": ["ipc-contract", "oneharness-bridge"],
+  "implicitDependencies": ["conversation-history", "ipc-contract", "oneharness-bridge"],
   "targets": {
     "build": {
       "command": "bun run --cwd apps/conversation-ui build",
