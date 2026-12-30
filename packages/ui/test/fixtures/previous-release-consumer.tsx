@@ -76,7 +76,7 @@ export const turns: ConversationTurn[] = [
 ];
 
 const conversation: Conversation = {
-  canContinue: false,
+  canContinue: true,
   harnesses: ["codex", "claude-code"],
   id: "session",
   name: "Previous release",
@@ -86,20 +86,26 @@ const conversation: Conversation = {
   turns,
 };
 
-const viewProps: ViewProps = {
-  continueError: null,
-  conversation,
-  hasMoreTurns: false,
-  loadingMoreTurns: false,
-  loadMoreTurnsError: null,
-  onBack: () => undefined,
-  onContinue: async () => undefined,
-  onLoadMoreTurns: async () => undefined,
-  pending: false,
-  totalTurnCount: turns.length,
-};
-
-export function PreviousReleaseConsumer({ focus }: { focus?: ConversationFocus }) {
+/** Renders the view, telling `onAct` each thing the reader does through it. */
+export function PreviousReleaseConsumer({
+  focus,
+  onAct,
+}: {
+  focus?: ConversationFocus;
+  onAct: (act: string) => void;
+}) {
+  const viewProps: ViewProps = {
+    continueError: null,
+    conversation,
+    hasMoreTurns: true,
+    loadingMoreTurns: false,
+    loadMoreTurnsError: null,
+    onBack: () => onAct("back"),
+    onContinue: async (message) => onAct(`reply: ${message}`),
+    onLoadMoreTurns: async () => onAct("load more"),
+    pending: false,
+    totalTurnCount: turns.length + 1,
+  };
   return (
     <TooltipProvider>
       <ConversationView {...viewProps} {...(focus ? { focus } : {})} />
