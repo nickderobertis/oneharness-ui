@@ -26,7 +26,15 @@ export { cn } from "../../../apps/conversation-ui/src/components/utils";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/conversation-list";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/conversation-timeline-view";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/conversation-view";
+export {
+  DiffView,
+  type DiffViewProps,
+} from "../../../apps/conversation-ui/src/features/conversations/components/diff-view";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/error-state";
+export {
+  FileChangeLine,
+  type FileChangeLineProps,
+} from "../../../apps/conversation-ui/src/features/conversations/components/file-change-line";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/message";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/message-response";
 export * from "../../../apps/conversation-ui/src/features/conversations/components/reply-form";

@@ -1,10 +1,12 @@
 "use client";
 
+import { FileDiff } from "lucide-react";
 import { Timeline } from "@/components/timeline";
-import { conversationTimeline } from "../conversation-timeline";
+import { type ConversationTimelinePayload, conversationTimeline } from "../conversation-timeline";
 import { useFocusExpansion } from "../hooks/use-focus-expansion";
-import type { Conversation, ConversationFocus } from "../presentational-types";
+import type { Conversation, ConversationFocus, FileChangeSummary } from "../presentational-types";
 import { pairToolEvents } from "../tool-invocations";
+import { UntimedEntries } from "./untimed-entries";
 
 export interface ConversationTimelineProps {
   cursor?: number;
@@ -16,6 +18,8 @@ export interface ConversationTimelineProps {
    */
   focusExpands?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
+  /** Called with a selected file change; without it, selecting one selects its turn. */
+  onOpenFileChange?: (change: FileChangeSummary) => void;
   onSelectTurn: (id: string) => void;
   selectedTurnId?: string;
   turns: Conversation["turns"];
@@ -27,6 +31,7 @@ export function ConversationTimeline({
   expanded,
   focusExpands = true,
   onExpandedChange,
+  onOpenFileChange,
   onSelectTurn,
   selectedTurnId,
   turns,
@@ -42,13 +47,21 @@ export function ConversationTimeline({
             : focus.eventIndex !== undefined && invocation.eventIndices.includes(focus.eventIndex),
         )
       : undefined;
-  const focusedItem = focus
-    ? timeline.items.find(
-        (item) =>
-          item.turnId === focus.turnId &&
-          item.id === (focusedTool ? `${focus.turnId}-${focusedTool.id}` : focus.turnId),
-      )
+  const focusedId = focusedTool
+    ? `${focus?.turnId}-${focusedTool.id}`
+    : focus?.eventIndex !== undefined && focus.toolCallId === undefined
+      ? `${focus.turnId}-message-${focus.eventIndex}`
+      : undefined;
+  const charted = [...timeline.items, ...timeline.untimed];
+  const focused = focus
+    ? (charted.find((entry) => entry.id === focusedId) ??
+      timeline.items.find((item) => item.id === focus.turnId))
     : undefined;
+  const selectedId = focused?.id ?? selectedTurnId;
+  const select = ({ payload }: { payload: ConversationTimelinePayload }) => {
+    if (payload.type === "change" && onOpenFileChange) onOpenFileChange(payload.change);
+    else onSelectTurn(payload.turn.id);
+  };
   return (
     <Timeline
       {...(cursor === undefined ? {} : { cursor })}
@@ -58,13 +71,16 @@ export function ConversationTimeline({
       items={timeline.items}
       label="Conversation timeline"
       lanes={timeline.lanes}
-      markers={timeline.markers}
-      onSelect={(entry) => onSelectTurn(entry.payload.turn.id)}
-      {...(focusedItem
-        ? { selectedId: focusedItem.id }
-        : selectedTurnId
-          ? { selectedId: selectedTurnId }
-          : {})}
+      footer={
+        <UntimedEntries entries={timeline.untimed} onSelect={select} selectedId={selectedId} />
+      }
+      markers={timeline.markers.map((marker) =>
+        marker.payload.type === "change"
+          ? { ...marker, icon: <FileDiff aria-hidden="true" className="size-3" /> }
+          : marker,
+      )}
+      onSelect={select}
+      {...(selectedId ? { selectedId } : {})}
     />
   );
 }

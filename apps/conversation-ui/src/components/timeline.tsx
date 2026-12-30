@@ -14,6 +14,7 @@ import {
   useState,
   type WheelEvent,
 } from "react";
+import { revealHorizontally } from "./reveal-horizontally";
 import { crosshairReadout, timelineAxisTicks } from "./timeline-axis";
 import { cn } from "./utils";
 
@@ -23,6 +24,8 @@ export interface TimelineLane {
 }
 
 export interface TimelineItem<Payload = unknown> {
+  /** Drawn on the item's bar while the lanes are expanded, cut to the bar's width. */
+  caption?: string;
   turnId?: string;
   toolCallId?: string;
   eventIndex?: number;
@@ -42,6 +45,8 @@ export interface TimelineItem<Payload = unknown> {
 
 export interface TimelineMarker<Payload = unknown> {
   at: number;
+  /** Shown beside the marker while it is hovered or focused. */
+  detail?: string;
   icon?: ReactNode;
   id: string;
   label: string;
@@ -61,6 +66,8 @@ export interface TimelineProps<Payload> {
   crosshair?: boolean;
   ticks?: { minSpacingPx?: number };
   expanded?: boolean;
+  /** Rendered under the plot, inside the timeline's own card. */
+  footer?: ReactNode;
   getFailureExcerpt?: (item: TimelineItem<Payload>) => string | null | undefined;
   items: readonly TimelineItem<Payload>[];
   label?: string;
@@ -232,28 +239,6 @@ function useTimelineHover<Payload>(
   return { hoveredKey, leave: () => report(null, null), register, resolve };
 }
 
-/**
- * Brings `element` into the horizontal view of the nearest horizontal scroller between it and
- * `plot` (the plot itself when none is closer). Unlike `scrollIntoView`, it never scrolls
- * vertically and never scrolls anything outside the plot, so a consumer's own scroll position,
- * and the focus placement it holds, stay where they are.
- */
-function revealHorizontally(element: Element, plot: HTMLElement) {
-  let scroller: HTMLElement = plot;
-  for (let node = element.parentElement; node && node !== plot; node = node.parentElement) {
-    if (getComputedStyle(node).overflowX !== "visible") {
-      scroller = node;
-      break;
-    }
-  }
-  const target = element.getBoundingClientRect();
-  const bounds = scroller.getBoundingClientRect();
-  const left = bounds.left + scroller.clientLeft;
-  const right = left + scroller.clientWidth;
-  if (target.left < left) scroller.scrollLeft += target.left - left;
-  else if (target.right > right) scroller.scrollLeft += target.right - right;
-}
-
 function useTimelineView(
   fullRange: Range,
   controlledRange: readonly [number, number] | undefined,
@@ -321,6 +306,7 @@ export function Timeline<Payload>({
   crosshair = true,
   ticks,
   expanded = false,
+  footer,
   getFailureExcerpt,
   items,
   label = "Timeline",
@@ -445,6 +431,12 @@ export function Timeline<Payload>({
         >
           {point ? (
             <Circle aria-hidden="true" className="m-auto size-2 fill-current text-white" />
+          ) : expanded && item.caption ? (
+            <span className="block overflow-hidden">
+              <span className="block w-fit max-w-full truncate rounded-sm bg-card px-1 text-[10px] leading-4 text-card-foreground">
+                {item.caption}
+              </span>
+            </span>
           ) : null}
         </button>
         <span
@@ -577,9 +569,14 @@ export function Timeline<Payload>({
             ))}
             {validMarkers.map((marker) => {
               if (marker.at < range.start || marker.at > range.end) return null;
+              const detailId = `timeline-detail-${instanceId}-marker-${marker.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+              const activeMarker = active === markerKey(marker);
               return (
                 <div
-                  className="pointer-events-none absolute inset-y-0 z-20"
+                  className={cn(
+                    "pointer-events-none absolute inset-y-0 z-20",
+                    activeMarker && "z-40",
+                  )}
                   key={marker.id}
                   style={{ left: `${position(marker.at)}%` }}
                 >
@@ -588,6 +585,7 @@ export function Timeline<Payload>({
                     data-testid="timeline-marker-line"
                   />
                   <button
+                    aria-describedby={marker.detail ? detailId : undefined}
                     aria-label={`${marker.label}, marker`}
                     aria-pressed={selectedId === marker.id}
                     className={cn(
@@ -599,15 +597,32 @@ export function Timeline<Payload>({
                     data-timeline-hovered={
                       hover.hoveredKey === markerKey(marker) ? "true" : undefined
                     }
+                    onBlur={() => setActive(null)}
                     onClick={(event) => {
                       event.stopPropagation();
                       onSelect?.(marker);
                     }}
+                    onFocus={() => setActive(markerKey(marker))}
+                    onMouseEnter={() => setActive(markerKey(marker))}
+                    onMouseLeave={() => setActive(null)}
                     ref={(element) => hover.register(markerKey(marker), element)}
                     type="button"
                   >
                     {marker.icon ?? <MapPin aria-hidden="true" className="size-3" />}
                   </button>
+                  {marker.detail ? (
+                    <span
+                      className={cn(
+                        "absolute top-1 w-64 rounded-md bg-popover px-2.5 py-2 text-[10px] text-popover-foreground shadow-lg [overflow-wrap:anywhere]",
+                        activeMarker ? "block" : "sr-only",
+                        position(marker.at) > 50 ? "right-1" : "left-1",
+                      )}
+                      id={detailId}
+                      role={activeMarker ? "tooltip" : undefined}
+                    >
+                      {marker.detail}
+                    </span>
+                  ) : null}
                 </div>
               );
             })}
@@ -649,6 +664,7 @@ export function Timeline<Payload>({
           </ol>
         </div>
       )}
+      {footer}
     </section>
   );
 }

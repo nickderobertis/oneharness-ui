@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { ConversationTurn } from "@oneharness-ui/ipc-contract";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConversationTimeline } from "../src/features/conversations/components/conversation-timeline-view";
+import type { ConversationTurn } from "../src/features/conversations/presentational-types";
 
 let scrollSpy: { mockRestore(): void } | undefined;
 
@@ -21,7 +21,7 @@ const turn: ConversationTurn = {
   reasoning: null,
   status: "completed",
   timestamp: "2026-08-04T12:00:00Z",
-  tools: [{ index: 0, kind: "tool_call", name: "Read" }],
+  tools: [{ index: 0, kind: "tool_call", name: "Read", startedAt: "2026-08-04T12:00:01Z" }],
   unknown: {},
   usage: {},
   user: "Inspect it",
@@ -53,7 +53,7 @@ test("focus selects the tool, including paired result indices, without scrolling
     {
       ...turn,
       tools: [
-        { index: 0, kind: "tool_call", name: "Read" },
+        { index: 0, kind: "tool_call", name: "Read", startedAt: "2026-08-04T12:00:01Z" },
         { index: 3, kind: "tool_result", output: "Done" },
       ],
     },
@@ -129,4 +129,40 @@ test("Collapse works under a focus, a new focus expands again, and focusExpands 
   );
   expect(lanes()).toBe(1);
   expect(marked()).toEqual(["turn-2"]);
+});
+
+test("a focused call with no recorded time is marked in the list of them", () => {
+  render(
+    <ConversationTimeline
+      focus={{ turnId: turn.id, eventIndex: 0 }}
+      onSelectTurn={() => {}}
+      turns={[{ ...turn, tools: [{ index: 0, kind: "tool_call", name: "Read" }] }]}
+    />,
+  );
+  const list = screen.getByRole("list", { name: "1 tool call with no recorded time" });
+  const call = within(list).getByRole("button", { name: "Read" });
+  expect(call.getAttribute("aria-current")).toBe("true");
+  expect(document.querySelectorAll('[data-selected="true"]')).toHaveLength(1);
+});
+
+test("without a handler for file changes, selecting one selects its turn", async () => {
+  const selected: string[] = [];
+  const change = {
+    added: 2,
+    at: "2026-08-04T12:00:02Z",
+    files: [{ path: "src/a.ts", status: "modified" }],
+    filesTotal: 1,
+    id: "change",
+    removed: 1,
+  };
+  render(
+    <ConversationTimeline
+      onSelectTurn={(id) => selected.push(id)}
+      turns={[{ ...turn, fileChanges: [change] }]}
+    />,
+  );
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "File change: 2 added, 1 removed, a.ts, marker" }));
+  expect(selected).toEqual([turn.id]);
 });

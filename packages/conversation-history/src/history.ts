@@ -142,7 +142,15 @@ export function toolEventFromHistory(event: HistoryEventLike): ConversationToolE
 // oneharness adds, is still presented as a tool event.
 export function agentEventFromHistory(event: HistoryEventLike): ConversationAgentEvent | undefined {
   if (event.kind !== "message" && event.kind !== "reasoning") return undefined;
-  return { index: event.index, kind: event.kind, text: reportedText(event.output) ?? "" };
+  const finishedAt = reportedText(event.finished_at);
+  const startedAt = reportedText(event.started_at);
+  return {
+    ...(finishedAt ? { finishedAt } : {}),
+    index: event.index,
+    kind: event.kind,
+    ...(startedAt ? { startedAt } : {}),
+    text: reportedText(event.output) ?? "",
+  };
 }
 
 function splitEvents(events: readonly HistoryEventLike[]): {

@@ -64,6 +64,23 @@ describe("conversationFromHistory", () => {
     expect(turn(2).getByText(/rate_limit/)).toBeTruthy();
   });
 
+  test("keeps the recorded time of an agent message, and leaves out one not recorded", () => {
+    const message = { finished_at: null, index: 0, kind: "message", output: "Reading." };
+    const [turn] = conversationFromHistory([
+      {
+        ...firstRecord(),
+        events: [
+          { ...message, started_at: "2026-12-26T05:02:53.000Z" },
+          { ...message, index: 1, started_at: null },
+        ],
+      },
+    ]).turns;
+    expect(turn?.agentEvents).toStrictEqual([
+      { index: 0, kind: "message", startedAt: "2026-12-26T05:02:53.000Z", text: "Reading." },
+      { index: 1, kind: "message", text: "Reading." },
+    ]);
+  });
+
   test("keeps absent, unreported and measured-zero usage apart", () => {
     const [turn] = conversationFromHistory([
       { ...firstRecord(), usage: { input_tokens: 0, output_tokens: null } },

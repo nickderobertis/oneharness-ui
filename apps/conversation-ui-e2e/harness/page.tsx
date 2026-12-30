@@ -4,6 +4,9 @@ import {
   ConversationTimeline,
   type ConversationTurn,
   ConversationView,
+  DiffView,
+  FileChangeLine,
+  type FileChangeSummary,
   Timeline,
   type TimelineHover,
   TooltipProvider,
@@ -12,6 +15,15 @@ import {
 import { type CSSProperties, memo, type ReactNode, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
+import {
+  callTimeTurns,
+  changedTurn,
+  largeChange,
+  largePatch,
+  mixedChange,
+  mixedPatch,
+  twelveFileChange,
+} from "../tests/support/change-fixtures.ts";
 import {
   codexWrappedCommand,
   focusEventIndex,
@@ -44,10 +56,15 @@ const query = z
       .string()
       .regex(/^\d{1,3}px$/)
       .optional(),
+    patch: z.enum(["large", "mixed", "none"]).optional(),
     pin: z.enum(["summary", "timeline"]).optional(),
     theme: z.enum(["dark", "light"]),
     view: z.enum([
+      "call-times",
+      "change-line",
       "conversation",
+      "diff",
+      "file-changes",
       "focused-timeline",
       "inset-timeline",
       "pinned-list",
@@ -80,6 +97,7 @@ function turn(index: number): ConversationTurn {
         input: { command: `ls step-${index}` },
         kind: "tool_call",
         name: "Bash",
+        startedAt: new Date(Date.UTC(2026, 10, 20, 9, 0, index)).toISOString(),
         toolCallId: `call-${index}`,
       },
       {
@@ -498,8 +516,90 @@ function FocusedTimeline() {
   );
 }
 
+/** Shows what was last selected and how often, the way a consumer would act on it. */
+function useSelectionReading() {
+  const [reading, setReading] = useState({ calls: 0, selected: "none" });
+  const output = (
+    <p aria-label="Last selection" className="break-all" role="status">
+      {`${reading.calls}: ${reading.selected}`}
+    </p>
+  );
+  const select = (selected: string) => setReading(({ calls }) => ({ calls: calls + 1, selected }));
+  return { output, select };
+}
+
+function CallTimes() {
+  const { output, select } = useSelectionReading();
+  return (
+    <div style={{ padding: 16 }}>
+      <ConversationTimeline onSelectTurn={select} turns={callTimeTurns} />
+      {output}
+    </div>
+  );
+}
+
+const changedConversation: Conversation = {
+  ...conversation,
+  id: "changed-conversation",
+  name: "A labelled turn",
+  turns: [changedTurn],
+};
+
+function FileChanges() {
+  const { output, select } = useSelectionReading();
+  return (
+    <div style={{ display: "grid", gridTemplateRows: "minmax(0, 1fr) auto", height: "100vh" }}>
+      <ConversationView
+        continueError={null}
+        conversation={changedConversation}
+        hasMoreTurns={false}
+        loadMoreTurnsError={null}
+        loadingMoreTurns={false}
+        onBack={() => undefined}
+        onContinue={async () => undefined}
+        onLoadMoreTurns={async () => undefined}
+        onOpenFileChange={(change) => select(JSON.stringify(change))}
+        pending={false}
+        totalTurnCount={1}
+      />
+      {output}
+    </div>
+  );
+}
+
+function ChangeLine() {
+  const { output, select } = useSelectionReading();
+  return (
+    <div style={{ padding: 16 }}>
+      <FileChangeLine change={twelveFileChange} onOpen={(change) => select(change.id)} />
+      {output}
+    </div>
+  );
+}
+
+const diffs: Record<
+  "large" | "mixed" | "none",
+  { change: FileChangeSummary; patch: string | null }
+> = {
+  large: { change: largeChange, patch: largePatch.patch },
+  mixed: { change: mixedChange, patch: mixedPatch },
+  none: { change: mixedChange, patch: null },
+};
+
+function Diff() {
+  return (
+    <section aria-label="Diff host" style={{ height: "100vh", overflowY: "auto", padding: 12 }}>
+      <DiffView {...diffs[query.patch ?? "mixed"]} />
+    </section>
+  );
+}
+
 const views: Record<typeof query.view, () => ReactNode> = {
+  "call-times": CallTimes,
+  "change-line": ChangeLine,
   conversation: ConversationHarness,
+  diff: Diff,
+  "file-changes": FileChanges,
   "focused-timeline": FocusedTimeline,
   "inset-timeline": InsetTimeline,
   "pinned-list": PinnedList,

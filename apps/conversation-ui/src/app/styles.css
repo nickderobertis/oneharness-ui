@@ -268,6 +268,70 @@
   .hljs-property {
     color: var(--syntax-indigo);
   }
+  /* A diff is drawn on the code surface, which is dark in both themes, like the transcript's code.
+     Its backgrounds are mixed opaque so that lines scroll sideways under the pinned gutter. */
+  .diff-lines {
+    @apply overflow-x-auto rounded-b-lg bg-code text-xs text-code-foreground;
+    font-family: "JetBrains Mono Variable", monospace;
+    font-variant-ligatures: none;
+    tab-size: var(--diff-tab-size);
+    --diff-quiet: color-mix(in srgb, var(--code-foreground) 70%, var(--code));
+  }
+  .diff-lines:focus-visible {
+    outline-offset: -3px;
+  }
+  .diff-lines .hljs-comment {
+    color: var(--diff-quiet);
+  }
+  .diff-row {
+    --diff-row-background: var(--code);
+    display: flex;
+    height: var(--diff-row-height);
+    min-width: 100%;
+    width: calc((var(--diff-columns) + 2 * var(--diff-number-digits) + 2) * 1ch + 2.5rem);
+    line-height: var(--diff-row-height);
+    white-space: pre;
+    background: var(--diff-row-background);
+  }
+  .diff-row-added {
+    --diff-row-background: color-mix(in srgb, var(--syntax-green) 16%, var(--code));
+    --diff-accent: var(--syntax-green);
+  }
+  .diff-row-removed {
+    --diff-row-background: color-mix(in srgb, var(--syntax-red) 16%, var(--code));
+    --diff-accent: var(--syntax-red);
+  }
+  .diff-row-hunk {
+    --diff-row-background: color-mix(in srgb, var(--syntax-blue) 14%, var(--code));
+  }
+  .diff-row-hunk,
+  .diff-row-remark {
+    color: var(--diff-quiet);
+  }
+  .diff-row-remark {
+    font-style: italic;
+  }
+  .diff-gutter {
+    @apply sticky left-0 z-1 mr-1 flex shrink-0 select-none;
+    background: var(--diff-row-background);
+  }
+  .diff-number {
+    @apply shrink-0 px-1.5 text-right tabular-nums;
+    box-sizing: content-box;
+    width: calc(var(--diff-number-digits) * 1ch);
+    color: var(--diff-quiet);
+  }
+  .diff-sign {
+    @apply shrink-0 text-center font-bold;
+    width: 2ch;
+    color: var(--diff-accent);
+  }
+  .diff-row mark {
+    @apply rounded-xs font-bold underline decoration-2 underline-offset-2;
+    background: color-mix(in srgb, var(--diff-accent) 30%, var(--code));
+    color: inherit;
+    text-decoration-color: var(--diff-accent);
+  }
   .workspace-surface {
     background: radial-gradient(circle at 52% 40%, var(--accent) 0, var(--background) 48%);
   }

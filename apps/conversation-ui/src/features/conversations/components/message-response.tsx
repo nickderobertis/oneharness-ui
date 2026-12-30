@@ -3,12 +3,12 @@ import { urlAttributes } from "html-url-attributes";
 import type { ReactElement } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { defaultUrlTransform } from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import { VFile } from "vfile";
+import { sharedRehypeHighlight } from "../code-highlighting";
 import { JsonCode, parseJsonText } from "./json-code";
 
 const allowedMarkdownElements = [
@@ -52,7 +52,7 @@ const allowedElements: readonly string[] = allowedMarkdownElements;
 const markdownProcessor = unified()
   .use(remarkParse)
   .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeHighlight)
+  .use(sharedRehypeHighlight)
   .freeze();
 
 /**
