@@ -328,7 +328,8 @@
   }
   .diff-row mark {
     @apply rounded-xs font-bold underline decoration-2 underline-offset-2;
-    background: color-mix(in srgb, var(--diff-accent) 30%, var(--code));
+    /* Darker than its tinted row, not brighter: a stronger tint costs the code its contrast. */
+    background: var(--code);
     color: inherit;
     text-decoration-color: var(--diff-accent);
   }
