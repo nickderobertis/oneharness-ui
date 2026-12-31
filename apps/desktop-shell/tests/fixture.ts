@@ -322,6 +322,12 @@ async function seed(
   return await validateFixtureHistoryFile(historyDir, report.history_file);
 }
 
+/// `Promise.all`, except that a rejection is reported only once every promise has settled.
+async function allFinished<const T extends readonly Promise<unknown>[]>(promises: T) {
+  await Promise.allSettled(promises);
+  return await Promise.all(promises);
+}
+
 async function patchRecord(
   historyFile: string,
   changes: Readonly<Record<string, unknown>>,
@@ -396,16 +402,29 @@ async function historyLineSerializer(
   };
 }
 
-async function seedOversizedHistory(
-  historyFile: string,
-): Promise<{ bytes: number; session: string; sessionIds: string[] }> {
-  // Paid model execution cannot deterministically produce a history corpus
-  // above the legacy bridge limit. Derive every synthetic record from a real
-  // packaged-CLI record and validate it with the SDK schema before persistence.
+/// A session the packaged CLI wrote, read back to derive synthetic records from.
+type SyntheticSource = {
+  historyFile: string;
+  serializeHistoryLines: Awaited<ReturnType<typeof historyLineSerializer>>;
+  template: Awaited<ReturnType<typeof readFirstHistoryRecord>>;
+};
+
+async function readSyntheticSource(historyFile: string): Promise<SyntheticSource> {
   const [template, serializeHistoryLines] = await Promise.all([
     readFirstHistoryRecord(historyFile),
     historyLineSerializer(historyFile),
   ]);
+  return { historyFile, serializeHistoryLines, template };
+}
+
+async function seedOversizedHistory({
+  historyFile,
+  serializeHistoryLines,
+  template,
+}: SyntheticSource): Promise<{ bytes: number; session: string; sessionIds: string[] }> {
+  // Paid model execution cannot deterministically produce a history corpus
+  // above the legacy bridge limit. Derive every synthetic record from a real
+  // packaged-CLI record and validate it with the SDK schema before persistence.
   const prompt = "Deterministic oversized native history prompt. ".repeat(2_100);
   const summaries: Array<Record<string, unknown>> = [];
   const sessionIds = Array.from(
@@ -449,13 +468,11 @@ async function seedOversizedHistory(
   return { bytes, session: template.session, sessionIds };
 }
 
-async function seedPaginatedTurns(
-  historyFile: string,
-): Promise<{ session: string; turnIds: string[] }> {
-  const [template, serializeHistoryLines] = await Promise.all([
-    readFirstHistoryRecord(historyFile),
-    historyLineSerializer(historyFile),
-  ]);
+async function seedPaginatedTurns({
+  historyFile,
+  serializeHistoryLines,
+  template,
+}: SyntheticSource): Promise<{ session: string; turnIds: string[] }> {
   const records = Array.from({ length: PAGINATED_TURN_COUNT }, (_, index) =>
     HistoryRecordSchema.parse({
       ...template,
@@ -577,37 +594,43 @@ export async function createDesktopFixture(
       mkdir(webview2UserDataDir, { recursive: true }),
       writeFile(providerArgv, ""),
     ]);
-    const plainHistory = await seed(historyDir, providerPath, {
-      name: "plain-session",
-      prompt: "Answer without optional thinking",
-      stdout: '{"result":"A concise answer","session_id":"native-plain-session"}',
-    });
-    const oversized = await seedOversizedHistory(plainHistory);
-
-    const stopped = await seed(historyDir, providerPath, {
-      name: "stopped-tool-session",
-      prompt: "Inspect the native desktop boundary",
-      stdout: [
-        '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"pwd"}}]}}',
-        '{"type":"result","result":"The native boundary was inspected","session_id":"native-stopped-session","usage":{"input_tokens":0,"output_tokens":6}}',
-      ].join("\n"),
-    });
-    await patchRecord(stopped, {
+    // Windows starts processes slowly, so the sessions, which are independent, are written
+    // together and then read together. Every CLI read finishes before the synthetic records are
+    // written, so none of them meets a half-written file. A failure waits for the other runs to
+    // end, since the cleanup must not race a CLI that is still writing.
+    const [plainHistory, stoppedHistory, failedHistory] = await allFinished([
+      seed(historyDir, providerPath, {
+        name: "plain-session",
+        prompt: "Answer without optional thinking",
+        stdout: '{"result":"A concise answer","session_id":"native-plain-session"}',
+      }),
+      seed(historyDir, providerPath, {
+        name: "stopped-tool-session",
+        prompt: "Inspect the native desktop boundary",
+        stdout: [
+          '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"pwd"}}]}}',
+          '{"type":"result","result":"The native boundary was inspected","session_id":"native-stopped-session","usage":{"input_tokens":0,"output_tokens":6}}',
+        ].join("\n"),
+      }),
+      seed(historyDir, providerPath, {
+        exit: 1,
+        name: "recoverable-failure",
+        prompt: "This provider attempt should fail",
+        stderr: "rate limit exceeded",
+        stdout: '{"result":"","session_id":"native-failed-session"}',
+      }),
+    ]);
+    await patchRecord(stoppedHistory, {
       exit_code: null,
       status: "timeout",
     });
+    const [plain, stopped, failedRecord] = await allFinished([
+      readSyntheticSource(plainHistory),
+      readSyntheticSource(stoppedHistory),
+      readFirstHistoryRecord(failedHistory),
+    ]);
+    const oversized = await seedOversizedHistory(plain);
     const paginated = await seedPaginatedTurns(stopped);
-
-    const failed = await seed(historyDir, providerPath, {
-      exit: 1,
-      name: "recoverable-failure",
-      prompt: "This provider attempt should fail",
-      stderr: "rate limit exceeded",
-      stdout: '{"result":"","session_id":"native-failed-session"}',
-    });
-    // The plain and stopped sessions were read as the synthetic records' templates; reading them
-    // again would spend two more CLI processes, which Windows starts slowly, on the same answer.
-    const failedRecord = await readFirstHistoryRecord(failed);
     const sessionIds = [
       oversized.session,
       ...oversized.sessionIds,

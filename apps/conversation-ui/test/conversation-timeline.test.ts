@@ -79,14 +79,50 @@ describe("conversationTimeline", () => {
   });
 
   test("keeps absent timing as points instead of inventing duration", () => {
+    const startedAt = "2026-08-03T10:00:02.000Z";
     const conversation: Conversation = {
       ...base,
-      turns: [{ ...baseTurn, tools: [{ index: 0, kind: "tool_call", name: "Unknown clock" }] }],
+      turns: [
+        { ...baseTurn, tools: [{ index: 0, kind: "tool_call", name: "No length", startedAt }] },
+      ],
     };
-    const { items, lanes, markers } = conversationTimeline(conversation);
+    const { items, lanes, markers, untimed } = conversationTimeline(conversation);
     expect(items).toHaveLength(2);
     expect(items.every((item) => item.duration === undefined && item.end === undefined)).toBe(true);
+    expect(items.at(-1)?.start).toBe(Date.parse(startedAt));
     expect(lanes.map((lane) => lane.id)).toEqual(["turns", "tools"]);
     expect(markers).toEqual([]);
+    expect(untimed).toEqual([]);
+  });
+
+  test("lists what has no usable time, even in a turn with none, and works out what it can", () => {
+    const change = { added: 1, files: [], filesTotal: 1, id: "change", removed: 0 };
+    const { items, markers, untimed } = conversationTimeline({
+      turns: [
+        {
+          ...baseTurn,
+          fileChanges: [{ ...change, at: "not a time" }],
+          timestamp: "",
+          tools: [
+            { index: 0, kind: "tool_call", name: "Unreadable", startedAt: "yesterday" },
+            {
+              durationMs: 1_500,
+              finishedAt: "2026-08-03T10:00:09.500Z",
+              index: 1,
+              kind: "tool_call",
+              name: "Worked out",
+            },
+          ],
+        },
+      ],
+    });
+    expect(items.map(({ label, start }) => [label, start])).toEqual([
+      ["Worked out", Date.parse("2026-08-03T10:00:08.000Z")],
+    ]);
+    expect(markers).toEqual([]);
+    expect(untimed.map(({ label, summary }) => [label, summary])).toEqual([
+      ["Unreadable", ""],
+      ["File change", "+1 -0 1 file"],
+    ]);
   });
 });

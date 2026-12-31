@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { usePinnedOffset } from "../hooks/use-focus-placement";
 import { useInfiniteScroll } from "../hooks/use-infinite-scroll";
 import { useTimelineScrollSync } from "../hooks/use-timeline-scroll-sync";
-import type { Conversation, ConversationFocus } from "../presentational-types";
+import type { Conversation, ConversationFocus, FileChangeSummary } from "../presentational-types";
 import { ConversationTimeline } from "./conversation-timeline-view";
 import { ReplyForm } from "./reply-form";
 import { StatusBadge } from "./status-badge";
@@ -68,6 +68,7 @@ export function ConversationView({
   onContinue,
   onBack,
   onLoadMoreTurns,
+  onOpenFileChange,
   pending,
   totalTurnCount,
 }: {
@@ -81,6 +82,8 @@ export function ConversationView({
   onContinue: (message: string) => Promise<void>;
   onBack: () => void;
   onLoadMoreTurns: () => Promise<unknown>;
+  /** Called with a file change selected in the timeline, which then scrolls nowhere itself. */
+  onOpenFileChange?: (change: FileChangeSummary) => void;
   pending: boolean;
   totalTurnCount: number;
 }) {
@@ -148,6 +151,7 @@ export function ConversationView({
           <ConversationTimeline
             {...(scrollSync.cursor === undefined ? {} : { cursor: scrollSync.cursor })}
             {...(focus ? { focus } : {})}
+            {...(onOpenFileChange ? { onOpenFileChange } : {})}
             onSelectTurn={scrollSync.scrollTo}
             turns={conversation.turns}
           />

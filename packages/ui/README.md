@@ -91,3 +91,35 @@ else the one nearest it horizontally, so a marker past the last bar is found fro
 marker row. `element` is that entry's bar or marker glyph, which carries
 `data-timeline-hovered="true"` while it is resolved. It is called with `null` once the
 pointer leaves the plot.
+
+A tool call is charted only at a time its record gives: its start, or its end less its length.
+Calls with neither are left off the axis; the timeline says how many there are and lists them in
+order, each selectable like a charted one. An agent message with a `startedAt` or `finishedAt` is
+a point at that time. A turn's `label` names it in the timeline in place of its harness.
+
+## File changes
+
+`FileChangeSummary` is one change: its `files`, how many there were (`filesTotal`), its line counts,
+and when known the ISO time (`at`) and what ran then (`during`). Map your own data onto it; the
+package reads and fetches nothing. Give a turn's changes as `fileChanges` and the timeline marks
+each at its time. Selecting a mark calls `onOpenFileChange(change)` on `ConversationView` or
+`ConversationTimeline`, or selects the turn when there is no such handler.
+
+```tsx
+import { DiffView, FileChangeLine } from "@oneharness/ui";
+
+<FileChangeLine change={change} onOpen={(opened) => setOpen(opened)} />;
+<div style={{ height: "100vh", overflowY: "auto" }}>
+  <DiffView change={change} patch={unifiedDiff} />
+</div>;
+```
+
+`FileChangeLine` shows `+12 -3`, as many file names as its width holds, and `and N more`. With
+`onOpen` it is a button.
+
+`DiffView` lists the files, then shows each one's part of `patch`, a unified diff from git or
+`diff -u`; with `patch={null}` it is the list alone. It scrolls with whatever ancestor scrolls it
+and keeps only the lines near the screen in the page, so put it in a container that scrolls, not in
+one that grows. Keep the `change` object and the `patch` string stable between renders, since a new
+one is parsed again. A file's `omitted` words are shown where its lines would be. Everything in the
+patch and the paths is rendered as text, never as markup.

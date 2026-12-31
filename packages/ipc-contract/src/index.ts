@@ -89,8 +89,10 @@ export const toolEventSchema = z.object({
 // apart from `tools`; `index` is the run-wide position shared with tool events.
 export const agentEventKindSchema = z.enum(["message", "reasoning"]);
 export const agentEventSchema = z.object({
+  finishedAt: z.string().max(128).optional(),
   index: z.number().int().nonnegative(),
   kind: agentEventKindSchema,
+  startedAt: z.string().max(128).optional(),
   text: z.string(),
 });
 

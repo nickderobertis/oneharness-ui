@@ -22,8 +22,10 @@ export interface ConversationToolEvent {
 
 /** The agent's own text (`message`) or reasoning, recorded between its tool calls. */
 export interface ConversationAgentEvent {
+  finishedAt?: string | undefined;
   index: number;
   kind: "message" | "reasoning";
+  startedAt?: string | undefined;
   text: string;
 }
 
