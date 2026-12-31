@@ -7,6 +7,20 @@ type Box = { bottom: number; height: number; left: number; right: number; top: n
 const toolCallsUrl = `${harnessOrigin}/?${new URLSearchParams({ theme: "light", view: "tool-calls" })}`;
 const codexName = "command_execution tool details";
 
+/**
+ * Opens the tool calls with the package's fonts in place. Rows are drawn before their fonts load
+ * and move when those arrive, so two elements measured either side of that would not line up.
+ */
+async function openToolCalls(page: Page) {
+  await page.goto(toolCallsUrl);
+  const facesLoaded = await page.evaluate(async () => {
+    const families = ["Inter Variable", "JetBrains Mono Variable"];
+    const faces = await Promise.all(families.map((name) => document.fonts.load(`1em "${name}"`)));
+    return faces.map((loaded) => loaded.length);
+  });
+  expect(facesLoaded, "each font the package's stylesheet declares").toEqual([1, 1]);
+}
+
 async function box(element: Locator): Promise<Box> {
   const bounds = await element.boundingBox();
   if (!bounds) throw new Error("expected a rendered element");
@@ -116,7 +130,7 @@ test.describe("tool rows at 1280x800", () => {
   test("a codex command reads as its stripped command, wrapped, and whole when opened", async ({
     page,
   }) => {
-    await page.goto(toolCallsUrl);
+    await openToolCalls(page);
     const row = page.getByRole("button", { name: codexName });
     await expect(row).toBeVisible();
     const command = row.getByText(toolCallFixture.codexCommand, { exact: true });
@@ -153,7 +167,7 @@ test.describe("tool rows at 1280x800", () => {
   test("a claude-code Bash row centres a lone command and shows a described one in full", async ({
     page,
   }) => {
-    await page.goto(toolCallsUrl);
+    await openToolCalls(page);
     const rows = page.getByRole("button", { name: "Bash tool details" });
     await expect(rows).toHaveCount(2);
     const plain = rows.filter({ hasText: toolCallFixture.bashCommand });
@@ -184,7 +198,7 @@ test.describe("tool rows at 390x844", () => {
   test.use({ viewport: { height: 844, width: 390 } });
 
   test("an open codex command takes its own line under the tool name", async ({ page }) => {
-    await page.goto(toolCallsUrl);
+    await openToolCalls(page);
     const row = page.getByRole("button", { name: codexName });
     await row.click();
     await expect(row).toHaveAttribute("aria-expanded", "true");
